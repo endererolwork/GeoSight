@@ -34,6 +34,18 @@ Tasarım için: [GDD.md](GDD.md).
 6. `DynamicPawn` veya kamerayı georeference'a yakın tut → **Play**: küp Elmadağ üzerinde görünmeli.
 7. Project Settings → Maps & Modes → Editor/Game Default Map = `L_Elmadag`.
 
+### Sorun giderme: `BinaryFormatter ... have been removed`
+UE 5.3'ün UnrealBuildTool'u .NET 6 ister. `Build.bat`, PATH'in başına motorun kendi .NET 6'sını ekler; PATH'te `<` `>` `&` `|` gibi cmd özel karakterleri içeren bir girdi varsa (ör. kopyala-yapıştırdan kalmış `C:\Users\<YourUsername>\npm-global`) bu satır bozulur, sistemdeki .NET 10 devreye girer ve derleme makefile aşamasında bu hatayla çöker.
+- Kalıcı çözüm: *Sistem → Ortam Değişkenleri → Kullanıcı Path* içinden hatalı girdiyi silip doğru yolla değiştir, VS/terminali yeniden aç.
+- Geçici çözüm: UBT'yi doğrudan motorun .NET 6'sıyla çalıştır:
+  ```powershell
+  $d = "C:\Program Files\Epic Games\UE_5.3\Engine\Binaries\ThirdParty\DotNet\6.0.302\windows"
+  $env:PATH = "$d;$env:PATH"; $env:DOTNET_ROOT = $d; $env:DOTNET_MULTILEVEL_LOOKUP = "0"
+  Push-Location "C:\Program Files\Epic Games\UE_5.3\Engine\Source"
+  dotnet ..\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.dll GeoSightEditor Win64 Development "-Project=$((Resolve-Path ~\Desktop\EtiqaProjects\GeoSight\GeoSight.uproject))" -WaitMutex
+  Pop-Location
+  ```
+
 ---
 
 ## 2. Klasör yapısı
