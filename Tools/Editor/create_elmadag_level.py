@@ -171,6 +171,17 @@ def spawn_route_planner(actor_subsystem, observer, route_material):
     return route
 
 
+def spawn_scenario_comparer(actor_subsystem, observer, overlay_material):
+    """What-if A/B comparison; both scenarios start with the marker, Play mode adds posts to B."""
+    comparer = spawn(actor_subsystem, unreal.ScenarioComparer, "ScenarioComparer_Elmadag")
+    for name in ("scenario_a", "scenario_b"):
+        scenario = comparer.get_editor_property(name)
+        scenario.set_editor_property("observers", [observer])
+        comparer.set_editor_property(name, scenario)
+    comparer.set_editor_property("overlay_material", overlay_material)
+    return comparer
+
+
 def main():
     level_subsystem = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actor_subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -200,6 +211,7 @@ def main():
     spawn_heatmap(actor_subsystem, marker, heatmap_material)
     spawn_planner(actor_subsystem, heatmap_material, marker_material)
     spawn_route_planner(actor_subsystem, marker, heatmap_material)
+    spawn_scenario_comparer(actor_subsystem, marker, heatmap_material)
     spawn(actor_subsystem, unreal.PlayerStart, "PlayerStart", PLAYER_START_OFFSET_CM, PLAYER_START_ROTATION)
 
     if not level_subsystem.save_current_level():
@@ -207,7 +219,8 @@ def main():
 
     log("Created " + MAP_PATH + ". Once the terrain has loaded, select VisibilityHeatmap_Elmadag and press Compute Heatmap,"
         " ObserverPlacementPlanner_Elmadag and press Optimise Observers,"
-        " or RoutePlanner_Elmadag and press Plan Route.")
+        " RoutePlanner_Elmadag and press Plan Route, or ScenarioComparer_Elmadag and press Compare Scenarios."
+        " In Play, click on the terrain to add what-if posts to scenario B.")
 
 
 main()
