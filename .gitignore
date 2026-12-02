@@ -48,3 +48,6 @@ desktop.ini
 
 # --- Third-party plugin fetched by Tools/Setup-Cesium.ps1 (~1 GB prebuilt) ---
 Plugins/CesiumForUnreal/
+
+# --- Cesium local HTTP request cache ---
+cesium-request-cache.sqlite*

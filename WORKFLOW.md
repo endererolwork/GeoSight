@@ -25,14 +25,17 @@ Tasarım için: [GDD.md](GDD.md).
 6. `GeoSight.uproject` → sağ tık → *Generate Visual Studio project files* → `GeoSight.sln` → **Development Editor | Win64** → Build.
 7. Editörde **Cesium** paneli → *Connect to Cesium ion* → tarayıcıda giriş.
 
-### İlk level (M1)
-1. File → New Level → **Empty Open World** (veya Basic) → `Content/Maps/L_Elmadag` olarak kaydet.
-2. Cesium paneli → *Quick Add* → **Cesium World Terrain + Bing Maps Aerial imagery** (Google Photorealistic 3D Tiles da seçilebilir ama analiz için DEM tabanlı terrain daha uygun).
-3. Outliner'da `CesiumGeoreference` → Origin: Latitude **39.8167**, Longitude **33.0061**, Height **1700**.
-4. *Quick Add* → **Cesium SunSky** (varsa sahnedeki eski Directional Light / SkyAtmosphere'ı sil).
-5. Place Actors'ta **Geo Anchored Marker** ara → sahneye sürükle (varsayılan koordinatlar Elmadağ).
-6. `DynamicPawn` veya kamerayı georeference'a yakın tut → **Play**: küp Elmadağ üzerinde görünmeli.
-7. Project Settings → Maps & Modes → Editor/Game Default Map = `L_Elmadag`.
+### İlk level (M1) — script ile
+Level `Tools/Editor/create_elmadag_level.py` ile kod üzerinden kurulur (tekrar çalıştırılabilir, level'ı sıfırdan oluşturur):
+1. Editörde Cesium ion'a giriş yapılmış olmalı (token git-ignored asset'te kalır, level'a yazılmaz).
+2. **File → Execute Python Script...** → `Tools/Editor/create_elmadag_level.py`.
+3. Script `/Game/Maps/L_Elmadag`'i oluşturur: `CesiumGeoreference` (origin 39.8167 / 33.0061 / 2000 m), Cesium World Terrain (ion 1) + Bing Maps Aerial (ion 2), `CesiumSunSky`, `GeoAnchoredMarker` ve 1,5 km batıda doğuya bakan `PlayerStart`.
+4. **Play** → WASD + fare ile uç; küp doğuda, Elmadağ üzerinde.
+`Config/DefaultEngine.ini` editör ve oyun varsayılan haritası olarak `L_Elmadag`'i kullanır.
+
+Elle kurmak istersen: Cesium paneli → *Quick Add* → Cesium World Terrain + Bing Maps Aerial, Cesium SunSky; georeference origin'i yukarıdaki değerlere ayarla; Place Actors'tan *Geo Anchored Marker* sürükle.
+
+Not: Water eklentisi `.uproject`'te kapalı (projede su yok). Açıksa editör "Missing Project Settings / Water Body Collision profile" uyarısı verir.
 
 ### Sorun giderme: `BinaryFormatter ... have been removed`
 UE 5.3'ün UnrealBuildTool'u .NET 6 ister. `Build.bat`, PATH'in başına motorun kendi .NET 6'sını ekler; PATH'te `<` `>` `&` `|` gibi cmd özel karakterleri içeren bir girdi varsa (ör. kopyala-yapıştırdan kalmış `C:\Users\<YourUsername>\npm-global`) bu satır bozulur, sistemdeki .NET 10 devreye girer ve derleme makefile aşamasında bu hatayla çöker.
