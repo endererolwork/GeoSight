@@ -26,4 +26,16 @@ namespace GeoSight::Visualization
 		/** Values outside [0, 1] are clamped. */
 		virtual FColor Map(double Value) const override;
 	};
+
+	/** One colour for every value, e.g. for a reference line next to a coloured one. */
+	class FConstantColorMap final : public IColorMap
+	{
+	public:
+		explicit FConstantColorMap(const FColor& InColor) : Color(InColor) {}
+
+		virtual FColor Map(double) const override { return Color; }
+
+	private:
+		FColor Color;
+	};
 }

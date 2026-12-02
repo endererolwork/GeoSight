@@ -31,6 +31,9 @@ namespace GeoSight::Grid
 		FVector2D GetCellMinMeters(int32 Index) const;
 		FVector2D GetCellCenterMeters(int32 Index) const;
 
+		/** Index of the cell containing PointMeters, or INDEX_NONE outside the grid. */
+		int32 FindCell(const FVector2D& PointMeters) const;
+
 	private:
 		FVector2D MinCornerMeters;
 		double CellSizeMeters;

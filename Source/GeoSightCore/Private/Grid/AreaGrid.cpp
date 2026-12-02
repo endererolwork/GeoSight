@@ -42,4 +42,16 @@ namespace GeoSight::Grid
 	{
 		return GetCellMinMeters(Index) + FVector2D(0.5 * CellSizeMeters);
 	}
+
+	int32 FAreaGrid::FindCell(const FVector2D& PointMeters) const
+	{
+		const FVector2D Local = (PointMeters - MinCornerMeters) / CellSizeMeters;
+		const int32 X = FMath::FloorToInt32(Local.X);
+		const int32 Y = FMath::FloorToInt32(Local.Y);
+		if (X < 0 || Y < 0 || X >= CellsX || Y >= CellsY)
+		{
+			return INDEX_NONE;
+		}
+		return ToIndex(FIntPoint(X, Y));
+	}
 }
