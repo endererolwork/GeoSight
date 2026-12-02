@@ -61,6 +61,8 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 ## 3. Architecture
 
 ### 3.1 Principles
+- **C++ first, no gameplay logic in Blueprints.** Classes are written in C++ following OOP and SOLID; the editor is used only to place actors and edit data in the Details panel. Blueprint exposure is added only where a UI binding truly needs it (M6).
+- **Small value types** for domain data (e.g. `GeoSight::Geo::FGeodeticPosition`): immutable, validated on creation, independent of `UObject`.
 - **Core logic is plain C++** (no `UObject`), so it is fast, deterministic and unit-testable without a world.
 - **Unreal-facing code is thin adapters**: actors and components translate between the engine/Cesium and the core.
 - **Interfaces for the things that vary**: how we test LOS, how we sample, how we score — swap implementations without touching callers (Open/Closed, Dependency Inversion).
@@ -90,6 +92,7 @@ class  FGreedyPlacementOptimiser // uses ICoverageScorer
 class  FAStarRouter        // uses a cost grid built from visibility
 
 // GeoSight (Unreal)
+FGeodeticPosition          // M1: immutable WGS84 value type (plain C++)
 AGeoAnchoredMarker         // M1: actor pinned by lat/lon/height via UCesiumGlobeAnchorComponent
 FTerrainLineTraceQuery     // IVisibilityQuery backed by UWorld line traces on Cesium tiles
 UVisibilityHeatmapComponent

@@ -140,7 +140,16 @@ GeoSight/
 
 ---
 
-## 6. Git kuralları
+## 6. Kod kuralları (C++ / OOP / SOLID)
+
+- **Blueprint'te mantık yok.** Tüm davranış C++'ta; editör sadece aktör yerleştirmek ve Details panelinden veri düzenlemek için. Sınıflar varsayılan olarak `NotBlueprintable`, `BlueprintCallable` yalnızca M6 UI'si gerçekten isterse.
+- **SRP:** Her sınıf tek iş yapar (ör. `AGeoAnchoredMarker` sadece konumlandırır; görünürlük hesabı başka sınıfta).
+- **OCP / DIP:** Değişen kısımlar arayüz arkasında (`IVisibilityQuery`, `ISampler`, `IDetectionModel`, `ICoverageScorer`); algoritmalar somut sınıfa değil arayüze bağımlı, bağımlılıklar constructor'dan verilir.
+- **LSP / ISP:** Arayüzler küçük ve tek amaçlı; sahte (test) implementasyonlar gerçeğinin yerine sorunsuz geçer.
+- **Değer tipleri:** Alan verisi `GeoSight::Geo::FGeodeticPosition` gibi immutable, UObject'siz sınıflarda; oluşturulurken doğrulanır.
+- Unreal isimlendirmesi: `A`/`U`/`F`/`I` önekleri, `GeoSight::` namespace'i, `Public/` (API) – `Private/` (uygulama) ayrımı.
+
+## 7. Git kuralları
 
 - Ana dal: `main`. İş dalları: `feature/m2-los-service`, `fix/heatmap-seams`.
 - **Conventional Commits**: `feat(m2): add terrain line-trace visibility query`, `fix:`, `test:`, `docs:`, `perf:`, `refactor:`, `chore:`.
@@ -167,11 +176,11 @@ Repo **public** olduğu için token asla commit edilmez.
 
 ---
 
-## 7. CV satırı
+## 8. CV satırı
 
 > **GeoSight** — UE5 C++ ve Cesium for Unreal ile gerçek Ankara arazisinde gözetleme noktası yerleşimi ve en az görünür rota için Monte Carlo görüş hattı (line-of-sight) karar destek aracı; lazy-greedy yerleşim optimizasyonu, görünürlük maliyetli A*, Automation testleri ve Unreal Insights profillemesi. *(github.com/endererolwork/GeoSight)*
 
-## 8. Mülakat konuşma noktaları
+## 9. Mülakat konuşma noktaları
 
 1. **Neden Monte Carlo?** Tek ışın ya görür ya görmez; gerçekte sensör konumu, göz yüksekliği ve DEM çözünürlüğü belirsiz. Hücre başına örnekleyip olasılık + standart hata vermek kararın ne kadar güvenilir olduğunu gösteriyor; seed'li olduğu için tekrarlanabilir ve test edilebilir.
 2. **Yerleşim optimizasyonu:** "En az bir gözcünün görme olasılığı" amaç fonksiyonu submodular; bu yüzden greedy (1 − 1/e) garantisi veriyor. Lazy evaluation ile maliyet ciddi düşüyor; küçük örneklerde brute force ile doğruladım.
