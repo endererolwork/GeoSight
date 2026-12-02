@@ -8,6 +8,8 @@
 #include "GeoSight.h"
 #include "UObject/ConstructorHelpers.h"
 
+using GeoSight::Geo::FGeodeticPosition;
+
 namespace
 {
 	/** The engine cube is 100 cm per edge. */
@@ -18,6 +20,11 @@ namespace
 AGeoAnchoredMarker::AGeoAnchoredMarker()
 {
 	PrimaryActorTick.bCanEverTick = false;
+
+	const FGeodeticPosition Default = GeoSight::Geo::ElmadagDefault();
+	Latitude = Default.GetLatitude();
+	Longitude = Default.GetLongitude();
+	HeightMeters = Default.GetHeightMeters();
 
 	MarkerMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MarkerMesh"));
 	MarkerMesh->SetMobility(EComponentMobility::Movable); // Globe anchors move the root.
@@ -33,12 +40,17 @@ AGeoAnchoredMarker::AGeoAnchoredMarker()
 	GlobeAnchor = CreateDefaultSubobject<UCesiumGlobeAnchorComponent>(TEXT("GlobeAnchor"));
 }
 
-void AGeoAnchoredMarker::SetGeodeticPosition(double InLatitude, double InLongitude, double InHeightMeters)
+void AGeoAnchoredMarker::SetGeodeticPosition(const FGeodeticPosition& InPosition)
 {
-	Latitude = FMath::Clamp(InLatitude, -90.0, 90.0);
-	Longitude = FMath::Clamp(InLongitude, -180.0, 180.0);
-	HeightMeters = InHeightMeters;
+	Latitude = InPosition.GetLatitude();
+	Longitude = InPosition.GetLongitude();
+	HeightMeters = InPosition.GetHeightMeters();
 	ApplyGeodeticPosition();
+}
+
+FGeodeticPosition AGeoAnchoredMarker::GetGeodeticPosition() const
+{
+	return FGeodeticPosition::MakeClamped(Latitude, Longitude, HeightMeters);
 }
 
 void AGeoAnchoredMarker::OnConstruction(const FTransform& Transform)
@@ -70,11 +82,10 @@ void AGeoAnchoredMarker::ApplyGeodeticPosition()
 		return;
 	}
 
-	// Cesium expects (X = longitude, Y = latitude, Z = ellipsoidal height in metres).
-	GlobeAnchor->MoveToLongitudeLatitudeHeight(FVector(Longitude, Latitude, HeightMeters));
+	const FGeodeticPosition Position = GetGeodeticPosition();
+	GlobeAnchor->MoveToLongitudeLatitudeHeight(Position.ToLongitudeLatitudeHeight());
 
-	UE_LOG(LogGeoSight, Verbose, TEXT("%s anchored at lat %.5f, lon %.5f, h %.1f m"),
-		*GetName(), Latitude, Longitude, HeightMeters);
+	UE_LOG(LogGeoSight, Verbose, TEXT("%s anchored at %s"), *GetName(), *Position.ToString());
 }
 
 void AGeoAnchoredMarker::ApplyMarkerSize()
