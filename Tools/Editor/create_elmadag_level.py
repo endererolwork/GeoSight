@@ -22,18 +22,29 @@ ORIGIN_HEIGHT_M = 2000.0          # ellipsoidal; a little above the ridge
 WORLD_TERRAIN_ASSET_ID = 1        # Cesium World Terrain
 BING_AERIAL_ASSET_ID = 2          # Bing Maps Aerial
 
-PLAYER_START_OFFSET_CM = unreal.Vector(-150000.0, 0.0, 10000.0)  # 1.5 km west, 100 m up
+PLAYER_START_OFFSET_CM = unreal.Vector(-150000.0, 0.0, 30000.0)  # 1.5 km west, 300 m up
+PLAYER_START_ROTATION = unreal.Rotator(roll=0.0, pitch=-15.0, yaw=0.0)  # looking east, slightly down
 
 
 def log(message):
     unreal.log("[GeoSight] " + message)
 
 
-def open_fresh_level(level_subsystem):
+def open_fresh_level(level_subsystem, actor_subsystem):
+    """Creates the map, or reopens it and removes every actor so re-runs start clean."""
     if unreal.EditorAssetLibrary.does_asset_exist(MAP_PATH):
-        unreal.EditorAssetLibrary.delete_asset(MAP_PATH)
-    if not level_subsystem.new_level(MAP_PATH):
+        if not level_subsystem.load_level(MAP_PATH):
+            raise RuntimeError("Could not open " + MAP_PATH)
+        actors = [a for a in actor_subsystem.get_all_level_actors() if not isinstance(a, unreal.WorldSettings)]
+        actor_subsystem.destroy_actors(actors)
+    elif not level_subsystem.new_level(MAP_PATH):
         raise RuntimeError("Could not create " + MAP_PATH)
+
+
+def disable_world_bounds_checks():
+    """Cesium recommends this: actors far from the origin must not be killed."""
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    world.get_world_settings().set_editor_property("enable_world_bounds_checks", False)
 
 
 def spawn(actor_subsystem, actor_class, label, location=unreal.Vector(0, 0, 0), rotation=unreal.Rotator(0, 0, 0)):
@@ -59,16 +70,18 @@ def main():
     level_subsystem = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actor_subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
-    open_fresh_level(level_subsystem)
+    open_fresh_level(level_subsystem, actor_subsystem)
+    disable_world_bounds_checks()
 
     georeference = spawn(actor_subsystem, unreal.CesiumGeoreference, "CesiumGeoreference")
     georeference.set_origin_longitude_latitude_height(
         unreal.Vector(ORIGIN_LONGITUDE, ORIGIN_LATITUDE, ORIGIN_HEIGHT_M))
 
     terrain = spawn(actor_subsystem, unreal.Cesium3DTileset, "Cesium World Terrain")
-    terrain.set_tileset_source(unreal.TilesetSource.FROM_CESIUM_ION)
-    terrain.set_ion_asset_id(WORLD_TERRAIN_ASSET_ID)
-    terrain.set_georeference(georeference)
+    # Setters are C++-only in Cesium 2.17, so go through the reflected properties.
+    # The tileset finds the level's georeference by itself.
+    terrain.set_editor_property("tileset_source", unreal.TilesetSource.FROM_CESIUM_ION)
+    terrain.set_editor_property("ion_asset_id", WORLD_TERRAIN_ASSET_ID)
 
     imagery = add_component(terrain, unreal.CesiumIonRasterOverlay)
     imagery.set_editor_property("ion_asset_id", BING_AERIAL_ASSET_ID)
@@ -76,7 +89,7 @@ def main():
 
     spawn(actor_subsystem, unreal.CesiumSunSky, "CesiumSunSky")
     spawn(actor_subsystem, unreal.GeoAnchoredMarker, "GeoAnchoredMarker_Elmadag")
-    spawn(actor_subsystem, unreal.PlayerStart, "PlayerStart", PLAYER_START_OFFSET_CM)
+    spawn(actor_subsystem, unreal.PlayerStart, "PlayerStart", PLAYER_START_OFFSET_CM, PLAYER_START_ROTATION)
 
     if not level_subsystem.save_current_level():
         raise RuntimeError("Could not save " + MAP_PATH)
