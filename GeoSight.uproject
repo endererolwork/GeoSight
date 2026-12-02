@@ -5,6 +5,11 @@
 	"Description": "GeoSight - Monte Carlo line-of-sight decision support on real terrain (Cesium for Unreal).",
 	"Modules": [
 		{
+			"Name": "GeoSightCore",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "GeoSight",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
@@ -12,6 +17,11 @@
 				"Engine",
 				"CoreUObject"
 			]
+		},
+		{
+			"Name": "GeoSightTests",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

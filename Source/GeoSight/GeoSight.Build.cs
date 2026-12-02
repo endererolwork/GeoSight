@@ -13,7 +13,8 @@ public class GeoSight : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"CesiumRuntime"
+			"CesiumRuntime",
+			"GeoSightCore"
 		});
 	}
 }

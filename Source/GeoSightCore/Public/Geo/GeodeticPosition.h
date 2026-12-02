@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Ender Erol. MIT License.
+﻿// Copyright (c) 2026 Ender Erol. MIT License.
 
 #pragma once
 
@@ -11,7 +11,7 @@ namespace GeoSight::Geo
 	 * above the ellipsoid. Plain C++ value type (no UObject), so it can be used
 	 * and unit-tested anywhere without a world or the Cesium plugin.
 	 */
-	class GEOSIGHT_API FGeodeticPosition
+	class FGeodeticPosition
 	{
 	public:
 		static constexpr double MinLatitude = -90.0;
