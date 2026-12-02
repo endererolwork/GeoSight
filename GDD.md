@@ -8,7 +8,7 @@
 | Terrain | Cesium for Unreal v2.17.0 (Cesium World Terrain + satellite imagery) |
 | Area | Elmadağ massif, south-east of Ankara, Türkiye |
 | Author | Ender Erol ([@endererolwork](https://github.com/endererolwork)) |
-| Status | M5 done — least-visible route; next: M6 UI / what-if tools |
+| Status | M6 done — what-if tools; next: M7 profiling and polish |
 
 ---
 
@@ -42,7 +42,7 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 ### 2.3 Heatmap overlay (M3, done)
 - `AVisibilityHeatmap` builds one quad per cell on a `UProceduralMeshComponent`, draped a few metres above the terrain (corner heights from `FWorldHeightField`, a downward trace on the Cesium tiles). Vertex colours come from the Viridis palette (perceptually uniform, colour-blind safe) and a translucent vertex-colour material.
 - **Compute Heatmap** / **Clear Heatmap** buttons in the Details panel (`CallInEditor`); read-only results show compute time, mean probability, worst standard error and terrain misses (cells whose tiles had not loaded).
-- Legend and per-observer toggle come with the UI in M6.
+- A per-scenario view switch came with M6 (`AScenarioComparer`); a colour legend is part of M7 polish.
 
 ### 2.4 Observer placement optimiser (M4, done)
 - **Candidates**: `ICandidateSiteGenerator`. `FHilltopSiteGenerator` samples the terrain at every cell centre and ranks local maxima first, then the remaining cells, highest first, keeping a minimum separation so sites spread over the area.
@@ -53,7 +53,7 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
   - `FAnnealingPlacementStrategy`: a decorator that refines another strategy's answer by simulated annealing (swap one chosen site for an unchosen one, geometric cooling, seeded). It returns the best set seen, so it is never worse than its input.
   - `FExhaustivePlacementStrategy`: exact, C(n, k) evaluations; the reference the heuristics are tested against.
 - **Editor**: `AObserverPlacementPlanner` with **Optimise Observers** / **Clear Plan** buttons. It puts tall markers on the chosen sites and short ones on the other candidates, and drapes the combined coverage with the Viridis colour map. Read-only results show coverage %, the greedy coverage before annealing, and the time of the matrix and of the optimisation.
-- AOI weights are supported by the objective; editing them in the editor comes with the UI in M6.
+- AOI weights are supported by the objective (not yet exposed in the editor).
 
 ### 2.5 Least-visible route (M5, done)
 - **Exposure field**: `FExposureField` gives the probability that at least one observer sees each cell. It reuses the M4 coverage matrix and objective with every observer chosen.
@@ -62,10 +62,14 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 - **Evaluation**: `FRouteEvaluator` reports length, *exposed metres* (∫ exposure ds, the expected distance walked in sight), max and mean exposure, plus a per-point profile. `FLeastVisibleRoutePlanner` maps start and goal to cells, runs the search and evaluates the result.
 - **Editor**: `ARoutePlanner` takes start and goal as longitude/latitude (through `ACesiumGeoreference`) and a list of observer actors. **Plan Route** draws the route as a ribbon coloured by exposure (`FRouteRibbonBuilder`), the shortest path as a thin white reference ribbon, and the exposure field underneath. Read-only results compare exposed metres and length of both routes.
 
-### 2.6 UI / what-if tools (M6)
-- Place, drag, delete observers on the terrain; re-run incrementally.
-- Sliders for sensor range, noise, sample count, α.
-- Compare two scenarios side by side (coverage %, route exposure).
+### 2.6 UI / what-if tools (M6, done)
+- **Incremental re-run**: `FVisibilityRowCache` keeps one visibility row per observer position. Moving one of five observers re-estimates one row; an unchanged scenario costs nothing. A sensor change (detection range, noise, samples) or moving the area invalidates the cache.
+- **Scenarios**: `FScenarioEvaluator` turns a set of observers (and optionally a route request) into coverage, per-cell seen probability and a least-visible route. `Compare` gives B − A deltas and a per-cell difference, drawn with a diverging blue–white–red map (`FDivergingColorMap`).
+- **Editor**: `AScenarioComparer` holds scenarios A and B (observer actors, sensor model, route exposure weight). **Compare Scenarios** computes both; **Show A / Show B / Show Difference** switch the overlay; routes are drawn in cyan (A) and magenta (B). With *Live Update* on, it re-compares by itself while observers are dragged in the viewport. Sensor range, noise, sample count and α are sliders in the Details panel.
+- **Play mode** (`AGeoSightGameMode`, `AGeoSightPlayerController`, Slate panel `SWhatIfPanel`, all C++):
+  - left click places an `AObserverPost` in scenario B and right click removes one; Tab switches between look mode (WASD + mouse) and edit mode (cursor); C compares; 1 / 2 / 3 switch the view.
+  - the panel shows posts, coverage, route length and metres in sight for A and B, and has sliders for B's detection range and exposure weight (applied when released).
+- `GeoSightEditor` was not needed: the editor tooling is `CallInEditor` buttons and Details-panel sliders.
 
 ### 2.7 Quality (M7)
 - Unreal Automation tests for core algorithms; Unreal Insights traces; README with GIF and performance table.
@@ -73,7 +77,7 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 ## 3. Architecture
 
 ### 3.1 Principles
-- **C++ first, no gameplay logic in Blueprints.** Classes are written in C++ following OOP and SOLID; the editor is used only to place actors and edit data in the Details panel. Blueprint exposure is added only where a UI binding truly needs it (M6).
+- **C++ first, no gameplay logic in Blueprints.** Classes are written in C++ following OOP and SOLID; the editor is used only to place actors and edit data in the Details panel. The M6 UI is Slate in C++; the only Blueprint-facing flag is `BlueprintType` on `FWhatIfScenario`, so editor Python scripts can set it.
 - **Small value types** for domain data (e.g. `GeoSight::Geo::FGeodeticPosition`): immutable, validated on creation, independent of `UObject`.
 - **Core logic is plain C++** (no `UObject`), so it is fast, deterministic and unit-testable without a world.
 - **Unreal-facing code is thin adapters**: actors and components translate between the engine/Cesium and the core.
@@ -86,7 +90,7 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 | `GeoSightCore` | Runtime, no UObjects | geodetic types, height fields, line-of-sight service, area grid, sampling, detection models, Monte Carlo estimator, colour map + heatmap mesh, candidate sites, coverage objective, placement strategies; least-visible route (exposure field, cost model, A*, route evaluation) |
 | `GeoSight` | Runtime | actors/components, Cesium adapters, heatmap rendering |
 | `GeoSightTests` | Editor | Automation specs for the core (`GeoSight.Core.*`) |
-| `GeoSightEditor` *(M6, optional)* | Editor | tools/panels |
+| `GeoSightEditor` *(not needed)* | Editor | editor tooling lives in `CallInEditor` buttons instead |
 
 `GeoSightEditor` is added only when there is editor tooling to put in it.
 
@@ -103,6 +107,7 @@ ICellSampler               // M3: Sample(CellMin, CellSize, Count, FRandomStream
 IDetectionModel            // M3: Probability(RangeMeters); FPerfectDetectionModel, FLogisticDetectionModel
 FMonteCarloVisibilityEstimator // M3: ILineOfSightQuery + IHeightField + ICellSampler + IDetectionModel -> FCellVisibility{P, SE}
 IColorMap, FViridisColorMap, FHeatmapMeshBuilder // M3: probability -> coloured, draped mesh (metres)
+FVisibilityRowCache, FScenarioEvaluator, FDivergingColorMap // M6: incremental what-if, A/B comparison
 
 ICandidateSiteGenerator, FHilltopSiteGenerator     // M4: candidate observer sites on high ground
 FCoverageMatrix, FCoverageMatrixBuilder            // M4: P[site][cell] from the Monte Carlo estimator
@@ -129,6 +134,10 @@ FHeatmapRenderer           // M4: core FHeatmapMesh -> UProceduralMeshComponent
 AObserverPlacementPlanner  // M4: Optimise Observers button, site markers, coverage overlay
 
 ARoutePlanner              // M5: Plan Route button, lon/lat start/goal, route + shortest-path ribbons
+FGeoreferenceConverter     // M6: lon/lat -> world metres through ACesiumGeoreference
+AScenarioComparer          // M6: A/B what-if, difference map, live update on observer moves
+AObserverPost              // M6: what-if post placed in Play
+AGeoSightGameMode, AGeoSightPlayerController, SWhatIfPanel  // M6: Play-mode tool + Slate panel
 ```
 
 Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeightField` so every algorithm is verified without streaming terrain.
@@ -147,7 +156,7 @@ Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeigh
 | **M3** ✓ | Monte Carlo visibility heatmap | Per-cell probability with sensor noise + terrain sampling; overlay on terrain; seedable, converges with sample count |
 | **M4** ✓ | Observer placement optimiser | Greedy (lazy) optimiser picks *N* posts; coverage % shown; tested against brute force on small cases |
 | **M5** ✓ | Least-visible route | A* on visibility-cost grid; route drawn on terrain with exposure profile |
-| **M6** | UI / what-if tools | Interactive placement, parameter sliders, scenario comparison |
+| **M6** ✓ | UI / what-if tools | Interactive placement, parameter sliders, scenario comparison |
 | **M7** | Profiling, tests, polish | Unreal Insights captures, performance table, full Automation suite, README GIF |
 
 ## 5. Non-goals

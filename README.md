@@ -11,6 +11,7 @@ GeoSight answers both on real terrain around Ankara, using Monte Carlo line-of-s
 - Estimates the **probability of being seen** for every cell of an area, with sensor noise and terrain sampling instead of a single ray.
 - **Optimises observer placement** (greedy, lazy evaluation on a submodular coverage objective).
 - Finds the **least-visible route** with A* on a visibility-cost grid.
+- **What-if comparison** of two scenarios (coverage %, route exposure, difference map). In Play you click on the terrain to add posts and tune the sensor with sliders. Only the observers that changed are re-estimated.
 
 Design: [GDD.md](GDD.md) · Workflow (Turkish): [WORKFLOW.md](WORKFLOW.md)
 
@@ -22,7 +23,7 @@ Design: [GDD.md](GDD.md) · Workflow (Turkish): [WORKFLOW.md](WORKFLOW.md)
 | M3 Monte Carlo visibility heatmap | done (11 new Automation tests passing, 23 in total) |
 | M4 Observer placement optimiser | done (8 new Automation tests + 2 benchmarks passing, 33 in total) |
 | M5 Least-visible route (A*) | done (8 new Automation tests + 1 benchmark passing, 42 in total) |
-| M6 UI / what-if tools | planned |
+| M6 UI / what-if tools | done (5 new Automation tests passing, 47 in total) |
 | M7 Profiling, tests, polish | planned |
 
 ## Performance

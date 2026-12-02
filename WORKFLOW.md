@@ -37,7 +37,22 @@ Editörü açmadan (headless) da kurulabilir; editör kapalı olmalı:
 ```powershell
 & "C:\Program Files\Epic Games\UE_5.3\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\GeoSight.uproject" -ExecutePythonScript="$PWD\Tools\Editor\build_level_headless.py" -unattended -nullrhi -nosplash -nopause
 ```
-Level'da `VisibilityHeatmap_Elmadag` (**Compute Heatmap**) ve `ObserverPlacementPlanner_Elmadag` (**Optimise Observers**) hazır gelir; terrain karoları yüklendikten sonra butona bas.
+Level'da şu aktörler hazır gelir; terrain karoları yüklendikten sonra butona bas:
+- `VisibilityHeatmap_Elmadag`: **Compute Heatmap**
+- `ObserverPlacementPlanner_Elmadag`: **Optimise Observers**
+- `RoutePlanner_Elmadag`: **Plan Route**
+- `ScenarioComparer_Elmadag`: **Compare Scenarios**, **Show A / B / Difference**, *Live Update*
+
+### Play modunda what-if (M6)
+**Play** → sol üstte panel açılır. Panel `ScenarioComparer_Elmadag`'in B senaryosunu düzenler:
+| Tuş | İş |
+|---|---|
+| Sol tık | Terrain'e gözetleme noktası koy (B) |
+| Sağ tık | İmlece en yakın B noktasını kaldır |
+| Tab | Bakış modu (WASD + fare) ↔ düzenleme modu (imleç) |
+| C | Karşılaştır |
+| 1 / 2 / 3 | A / B / fark haritası |
+Slider'lar (B'nin tespit menzili, rota görülme ağırlığı) bırakınca uygulanır. Sadece değişen gözcüler yeniden hesaplanır.
 
 Elle kurmak istersen: Cesium paneli → *Quick Add* → Cesium World Terrain + Bing Maps Aerial, Cesium SunSky; georeference origin'i yukarıdaki değerlere ayarla; Place Actors'tan *Geo Anchored Marker* sürükle.
 
