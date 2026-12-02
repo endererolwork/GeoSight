@@ -2,7 +2,9 @@
 
 #include "Geo/GeoAnchoredMarker.h"
 
+#include "CesiumGeoreference.h"
 #include "CesiumGlobeAnchorComponent.h"
+#include "Geo/GeoreferenceConverter.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GeoSight.h"
@@ -80,6 +82,18 @@ void AGeoAnchoredMarker::ApplyGeodeticPosition()
 	if (!IsValid(GlobeAnchor))
 	{
 		return;
+	}
+
+	// Bind to the level's georeference explicitly; letting the anchor resolve a "default" one
+	// can spawn a second georeference at Cesium's default origin and anchor against that.
+	if (GlobeAnchor->GetGeoreference().IsNull())
+	{
+		ACesiumGeoreference* Georeference = GeoSight::Geo::FGeoreferenceConverter::FindLevelGeoreference(GetWorld());
+		if (!Georeference)
+		{
+			return;  // not loaded yet (or no Cesium level): keep the serialized transform
+		}
+		GlobeAnchor->SetGeoreference(Georeference);
 	}
 
 	const FGeodeticPosition Position = GetGeodeticPosition();

@@ -23,6 +23,8 @@ ORIGIN_HEIGHT_M = 2000.0          # ellipsoidal; a little above the ridge
 WORLD_TERRAIN_ASSET_ID = 1        # Cesium World Terrain
 BING_AERIAL_ASSET_ID = 2          # Bing Maps Aerial
 
+ANKARA_TIME_ZONE = 3.0           # hours from GMT (TRT)
+SOLAR_TIME_HOURS = 11.0          # late morning: low enough sun for relief shading
 DAYLIGHT_MIN_EV100 = 12.0         # auto-exposure clamp for a physically based sun
 DAYLIGHT_MAX_EV100 = 16.0
 
@@ -192,6 +194,9 @@ def main():
     georeference = spawn(actor_subsystem, unreal.CesiumGeoreference, "CesiumGeoreference")
     georeference.set_origin_longitude_latitude_height(
         unreal.Vector(ORIGIN_LONGITUDE, ORIGIN_LATITUDE, ORIGIN_HEIGHT_M))
+    # Cesium's default lookup finds a georeference by this tag; without it, the first
+    # actor that asks spawns a second georeference at Cesium's default origin (Denver).
+    georeference.set_editor_property("tags", [unreal.Name("DEFAULT_GEOREFERENCE")])
 
     terrain = spawn(actor_subsystem, unreal.Cesium3DTileset, "Cesium World Terrain")
     # Setters are C++-only in Cesium 2.17, so go through the reflected properties.
@@ -203,7 +208,11 @@ def main():
     imagery.set_editor_property("ion_asset_id", BING_AERIAL_ASSET_ID)
     terrain.refresh_tileset()
 
-    spawn(actor_subsystem, unreal.CesiumSunSky, "CesiumSunSky")
+    sun = spawn(actor_subsystem, unreal.CesiumSunSky, "CesiumSunSky")
+    # Solar time is local to TimeZone; the default (-5, US) puts the sun below Ankara's horizon.
+    sun.set_editor_property("time_zone", ANKARA_TIME_ZONE)
+    sun.set_editor_property("solar_time", SOLAR_TIME_HOURS)
+    sun.update_sun()
     add_exposure_volume(actor_subsystem)
     marker_material = rebuild_material(MARKER_MATERIAL_NAME, build_marker_graph)
     heatmap_material = rebuild_material(HEATMAP_MATERIAL_NAME, build_heatmap_graph)
