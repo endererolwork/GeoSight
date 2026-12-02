@@ -3,8 +3,8 @@ Creates the M1 level /Game/Maps/L_Elmadag:
   - CesiumGeoreference with its origin at Elmadag (Ankara)
   - Cesium World Terrain (ion asset 1) + Bing Maps Aerial imagery (ion asset 2)
   - CesiumSunSky + an unbound PostProcessVolume clamping exposure to daylight
-  - AGeoAnchoredMarker at its default Elmadag position
-  - PlayerStart 300 m west of the marker, looking at it
+  - AGeoAnchoredMarker (25 m, emissive red) at its default Elmadag position
+  - PlayerStart 150 m west / 50 m above the marker, looking at it
 
 Run inside the editor: File -> Execute Python Script... -> this file.
 The tileset uses the project's default ion token (stored in the git-ignored
@@ -26,9 +26,16 @@ DAYLIGHT_MIN_EV100 = 12.0         # auto-exposure clamp for a physically based s
 DAYLIGHT_MAX_EV100 = 16.0
 
 # The marker sits 100 m below the origin (1900 m vs 2000 m ellipsoidal), i.e. at Z = -10000 cm.
-# Start 300 m west of it at origin height (100 m above it) and look straight at it.
-PLAYER_START_OFFSET_CM = unreal.Vector(-30000.0, 0.0, 0.0)
-PLAYER_START_ROTATION = unreal.Rotator(roll=0.0, pitch=-18.0, yaw=0.0)  # atan(100 / 300) ~ 18 deg down
+# Start 150 m west of it and 50 m above it, looking straight at it.
+PLAYER_START_OFFSET_CM = unreal.Vector(-15000.0, 0.0, -5000.0)
+PLAYER_START_ROTATION = unreal.Rotator(roll=0.0, pitch=-18.4, yaw=0.0)  # atan(50 / 150) ~ 18.4 deg down
+
+MARKER_SIZE_M = 25.0
+MARKER_MATERIAL_DIR = "/Game/GeoSight/Materials"
+MARKER_MATERIAL_NAME = "M_MarkerEmissive"
+# Unlit emissive red. Exposure is clamped to daylight (EV100 12-16), so the
+# emissive value must be in daylight luminance range (thousands of nits) to stand out.
+MARKER_EMISSIVE = unreal.LinearColor(8000.0, 300.0, 100.0, 1.0)
 
 
 def log(message):
@@ -91,6 +98,34 @@ def add_exposure_volume(actor_subsystem):
     volume.set_editor_property("settings", settings)
 
 
+def get_or_create_marker_material():
+    """Unlit material whose emissive colour is MARKER_EMISSIVE (rebuilt on every run)."""
+    path = MARKER_MATERIAL_DIR + "/" + MARKER_MATERIAL_NAME
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        material = unreal.EditorAssetLibrary.load_asset(path)
+        unreal.MaterialEditingLibrary.delete_all_material_expressions(material)
+    else:
+        material = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            MARKER_MATERIAL_NAME, MARKER_MATERIAL_DIR, unreal.Material, unreal.MaterialFactoryNew())
+
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    colour = unreal.MaterialEditingLibrary.create_material_expression(
+        material, unreal.MaterialExpressionConstant3Vector, -300, 0)
+    colour.set_editor_property("constant", MARKER_EMISSIVE)
+    unreal.MaterialEditingLibrary.connect_material_property(colour, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    unreal.MaterialEditingLibrary.recompile_material(material)
+    unreal.EditorAssetLibrary.save_asset(path)
+    return material
+
+
+def spawn_marker(actor_subsystem):
+    marker = spawn(actor_subsystem, unreal.GeoAnchoredMarker, "GeoAnchoredMarker_Elmadag")
+    marker.set_editor_property("marker_size_meters", MARKER_SIZE_M)
+    mesh = marker.get_component_by_class(unreal.StaticMeshComponent)
+    mesh.set_material(0, get_or_create_marker_material())
+    return marker
+
+
 def main():
     level_subsystem = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actor_subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -114,7 +149,7 @@ def main():
 
     spawn(actor_subsystem, unreal.CesiumSunSky, "CesiumSunSky")
     add_exposure_volume(actor_subsystem)
-    spawn(actor_subsystem, unreal.GeoAnchoredMarker, "GeoAnchoredMarker_Elmadag")
+    spawn_marker(actor_subsystem)
     spawn(actor_subsystem, unreal.PlayerStart, "PlayerStart", PLAYER_START_OFFSET_CM, PLAYER_START_ROTATION)
 
     if not level_subsystem.save_current_level():
