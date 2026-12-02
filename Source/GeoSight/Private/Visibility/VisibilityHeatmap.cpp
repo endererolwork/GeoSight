@@ -2,19 +2,15 @@
 
 #include "Visibility/VisibilityHeatmap.h"
 
-#include "Detection/LogisticDetectionModel.h"
 #include "Engine/World.h"
 #include "GeoSight.h"
 #include "Grid/AreaGrid.h"
 #include "HAL/PlatformTime.h"
-#include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
-#include "Sampling/StratifiedCellSampler.h"
-#include "Terrain/WorldHeightField.h"
-#include "Visibility/MonteCarloVisibilityEstimator.h"
-#include "Visibility/WorldLineOfSightQuery.h"
+#include "Visibility/WorldVisibilityModel.h"
 #include "Visualization/ColorMap.h"
 #include "Visualization/HeatmapMeshBuilder.h"
+#include "Visualization/HeatmapRenderer.h"
 
 using namespace GeoSight;
 
@@ -44,57 +40,21 @@ void AVisibilityHeatmap::ComputeHeatmap()
 
 	const double StartSeconds = FPlatformTime::Seconds();
 
-	// Engine adapters (Unreal world -> metre-based core interfaces).
-	const TArray<const AActor*> Ignored{this, Observer.Get()};
-	const Terrain::FWorldHeightField HeightField(*World, Terrain::FWorldHeightField::FSettings{}, Ignored);
-	const Visibility::FWorldLineOfSightQuery LineOfSight(*World, ECC_Visibility, Ignored);
-
-	// Engine-independent strategy objects.
-	const Sampling::FStratifiedCellSampler Sampler;
-	const Detection::FLogisticDetectionModel DetectionModel(DetectionHalfRangeMeters, DetectionFalloffMeters);
-	const Visibility::FMonteCarloVisibilityEstimator Estimator(LineOfSight, HeightField, Sampler, DetectionModel);
+	const Visibility::FWorldVisibilityModel VisibilityModel(*World, Model, {this, Observer.Get()});
 
 	const FVector CenterMeters = GetActorLocation() / CentimetersPerMeter;
 	const FVector ObserverMeters = Observer->GetActorLocation() / CentimetersPerMeter;
 	const Grid::FAreaGrid AreaGrid = Grid::FAreaGrid::Centered(FVector2D(CenterMeters), CellSizeMeters, CellsX, CellsY);
 
-	Visibility::FMonteCarloSettings Settings;
-	Settings.SamplesPerCell = SamplesPerCell;
-	Settings.Seed = Seed;
-	Settings.Heights = Visibility::FSightHeights{ObserverEyeHeightMeters, TargetHeightMeters};
-	Settings.Noise = Visibility::FSensorNoise{ObserverPositionSigmaMeters, EyeHeightSigmaMeters};
-	Settings.bParallel = bParallelTraces;
-
-	const TArray<Visibility::FCellVisibility> Cells = Estimator.Estimate(AreaGrid, FVector2D(ObserverMeters), Settings);
+	const TArray<Visibility::FCellVisibility> Cells =
+		VisibilityModel.GetEstimator().Estimate(AreaGrid, FVector2D(ObserverMeters), VisibilityModel.GetSettings());
 
 	const Visualization::FViridisColorMap ColorMap;
-	const Visualization::FHeatmapMesh Mesh = Visualization::FHeatmapMeshBuilder::Build(AreaGrid, HeightField, Cells, ColorMap, HoverMeters);
+	Visualization::FHeatmapRenderer::Apply(*HeatmapMesh,
+		Visualization::FHeatmapMeshBuilder::Build(AreaGrid, VisibilityModel.GetHeightField(), Cells, ColorMap, HoverMeters),
+		HeatmapMaterial);
 
-	// Metres in world space -> centimetres in this component's local space.
-	const FTransform& ActorTransform = GetActorTransform();
-	TArray<FVector> LocalVertices;
-	LocalVertices.Reserve(Mesh.VerticesMeters.Num());
-	for (const FVector& Vertex : Mesh.VerticesMeters)
-	{
-		LocalVertices.Add(ActorTransform.InverseTransformPosition(Vertex * CentimetersPerMeter));
-	}
-	TArray<FVector> LocalNormals;
-	LocalNormals.Reserve(Mesh.Normals.Num());
-	for (const FVector& Normal : Mesh.Normals)
-	{
-		LocalNormals.Add(ActorTransform.InverseTransformVectorNoScale(Normal));
-	}
-
-	HeatmapMesh->ClearAllMeshSections();
-	const TArray<FVector2D> NoUVs;
-	const TArray<FProcMeshTangent> NoTangents;
-	HeatmapMesh->CreateMeshSection(0, LocalVertices, Mesh.Triangles, LocalNormals, NoUVs, Mesh.Colors, NoTangents, /*bCreateCollision*/ false);
-	if (HeatmapMaterial)
-	{
-		HeatmapMesh->SetMaterial(0, HeatmapMaterial);
-	}
-
-	// Summary for the Details panel, the log and the README performance table.
+	// Summary for the Details panel and the log.
 	double ProbabilitySum = 0.0;
 	LastMaxStandardError = 0.0;
 	for (const Visibility::FCellVisibility& Cell : Cells)
@@ -103,12 +63,12 @@ void AVisibilityHeatmap::ComputeHeatmap()
 		LastMaxStandardError = FMath::Max(LastMaxStandardError, Cell.StandardError);
 	}
 	LastMeanProbability = Cells.Num() > 0 ? ProbabilitySum / Cells.Num() : 0.0;
-	LastTerrainMisses = HeightField.GetMissCount();
+	LastTerrainMisses = VisibilityModel.GetHeightField().GetMissCount();
 	LastComputeMilliseconds = (FPlatformTime::Seconds() - StartSeconds) * 1000.0;
 
 	UE_LOG(LogGeoSight, Log,
 		TEXT("%s: %d cells x %d samples in %.1f ms (mean P %.3f, max SE %.3f, terrain misses %d)"),
-		*GetName(), AreaGrid.Num(), SamplesPerCell, LastComputeMilliseconds, LastMeanProbability, LastMaxStandardError, LastTerrainMisses);
+		*GetName(), AreaGrid.Num(), Model.SamplesPerCell, LastComputeMilliseconds, LastMeanProbability, LastMaxStandardError, LastTerrainMisses);
 
 	if (LastTerrainMisses > 0)
 	{

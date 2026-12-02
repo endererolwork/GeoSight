@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Visibility/VisibilityModelSettings.h"
 #include "VisibilityHeatmap.generated.h"
 
 class UMaterialInterface;
@@ -43,11 +44,9 @@ private:
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Scenario")
 	TObjectPtr<AActor> Observer;
 
-	UPROPERTY(EditAnywhere, Category = "GeoSight|Scenario", meta = (ClampMin = "0.0", Units = "Meters"))
-	double ObserverEyeHeightMeters = 1.8;
-
-	UPROPERTY(EditAnywhere, Category = "GeoSight|Scenario", meta = (ClampMin = "0.0", Units = "Meters"))
-	double TargetHeightMeters = 1.0;
+	/** Heights, noise, detection and sample count of the Monte Carlo model. */
+	UPROPERTY(EditAnywhere, Category = "GeoSight|Scenario", meta = (ShowOnlyInnerProperties))
+	FVisibilityModelSettings Model;
 
 	// --- Area -----------------------------------------------------------
 
@@ -59,38 +58,6 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Area", meta = (ClampMin = "1.0", Units = "Meters"))
 	double CellSizeMeters = 25.0;
-
-	// --- Monte Carlo ----------------------------------------------------
-
-	UPROPERTY(EditAnywhere, Category = "GeoSight|Monte Carlo", meta = (ClampMin = "1", ClampMax = "1024"))
-	int32 SamplesPerCell = 16;
-
-	/** Same seed and settings give exactly the same heatmap. */
-	UPROPERTY(EditAnywhere, Category = "GeoSight|Monte Carlo")
-	int32 Seed = 1;
-
-	/** Horizontal observer position error, 1 sigma per axis (e.g. GPS). */
-	UPROPERTY(EditAnywhere, Category = "GeoSight|Monte Carlo", meta = (ClampMin = "0.0", Units = "Meters"))
-	double ObserverPositionSigmaMeters = 5.0;
-
-	UPROPERTY(EditAnywhere, Category = "GeoSight|Monte Carlo", meta = (ClampMin = "0.0", Units = "Meters"))
-	double EyeHeightSigmaMeters = 0.2;
-
-	/** Range at which a target in clear line of sight is detected with 50 % probability. */
-	UPROPERTY(EditAnywhere, Category = "GeoSight|Monte Carlo", meta = (ClampMin = "1.0", Units = "Meters"))
-	double DetectionHalfRangeMeters = 1500.0;
-
-	/** Width of the detection fall-off around the 50 % range. */
-	UPROPERTY(EditAnywhere, Category = "GeoSight|Monte Carlo", meta = (ClampMin = "1.0", Units = "Meters"))
-	double DetectionFalloffMeters = 250.0;
-
-	/**
-	 * Trace on worker threads. Off by default: line traces run on the game
-	 * thread, which is always safe in the editor. Chaos scene queries are
-	 * read-safe, so this can be enabled for speed; results are identical.
-	 */
-	UPROPERTY(EditAnywhere, Category = "GeoSight|Monte Carlo", AdvancedDisplay)
-	bool bParallelTraces = false;
 
 	// --- Display --------------------------------------------------------
 

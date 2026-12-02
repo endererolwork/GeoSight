@@ -1,0 +1,55 @@
+// Copyright (c) 2026 Ender Erol. MIT License.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Visibility/MonteCarloVisibilityEstimator.h"
+#include "VisibilityModelSettings.generated.h"
+
+/**
+ * Editor-facing parameters of the Monte Carlo visibility model, shared by
+ * every actor that estimates visibility (heatmap, placement planner).
+ */
+USTRUCT()
+struct GEOSIGHT_API FVisibilityModelSettings
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Heights", meta = (ClampMin = "0.0", Units = "Meters"))
+	double ObserverEyeHeightMeters = 1.8;
+
+	UPROPERTY(EditAnywhere, Category = "Heights", meta = (ClampMin = "0.0", Units = "Meters"))
+	double TargetHeightMeters = 1.0;
+
+	UPROPERTY(EditAnywhere, Category = "Monte Carlo", meta = (ClampMin = "1", ClampMax = "1024"))
+	int32 SamplesPerCell = 16;
+
+	/** Same seed and settings give exactly the same result. */
+	UPROPERTY(EditAnywhere, Category = "Monte Carlo")
+	int32 Seed = 1;
+
+	/** Horizontal observer position error, 1 sigma per axis (e.g. GPS). */
+	UPROPERTY(EditAnywhere, Category = "Monte Carlo", meta = (ClampMin = "0.0", Units = "Meters"))
+	double ObserverPositionSigmaMeters = 5.0;
+
+	UPROPERTY(EditAnywhere, Category = "Monte Carlo", meta = (ClampMin = "0.0", Units = "Meters"))
+	double EyeHeightSigmaMeters = 0.2;
+
+	/** Range at which a target in clear line of sight is detected with 50 % probability. */
+	UPROPERTY(EditAnywhere, Category = "Detection", meta = (ClampMin = "1.0", Units = "Meters"))
+	double DetectionHalfRangeMeters = 1500.0;
+
+	/** Width of the detection fall-off around the 50 % range. */
+	UPROPERTY(EditAnywhere, Category = "Detection", meta = (ClampMin = "1.0", Units = "Meters"))
+	double DetectionFalloffMeters = 250.0;
+
+	/**
+	 * Trace on worker threads. Off by default: line traces run on the game
+	 * thread, which is always safe while Cesium streams tile colliders.
+	 * Results are identical either way (per-cell random streams).
+	 */
+	UPROPERTY(EditAnywhere, Category = "Monte Carlo", AdvancedDisplay)
+	bool bParallelTraces = false;
+
+	GeoSight::Visibility::FMonteCarloSettings ToMonteCarloSettings() const;
+};
