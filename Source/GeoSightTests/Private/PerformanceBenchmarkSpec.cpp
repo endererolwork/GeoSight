@@ -4,11 +4,15 @@
 #include "Grid/AreaGrid.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
+#include "Math/RandomStream.h"
 #include "Misc/AutomationTest.h"
 #include "Placement/CoverageMatrixBuilder.h"
 #include "Placement/CoverageObjective.h"
 #include "Placement/GreedyPlacementStrategy.h"
 #include "Placement/HilltopSiteGenerator.h"
+#include "Routing/AStarPathfinder.h"
+#include "Routing/ExposureRouteCostModel.h"
+#include "Routing/GridRouteGraph.h"
 #include "Sampling/StratifiedCellSampler.h"
 #include "Terrain/GaussianHillHeightField.h"
 #include "Visibility/HeightFieldLineOfSightQuery.h"
@@ -135,6 +139,44 @@ void FPerformanceBenchmarkSpec::Define()
 		AddInfo(Line);
 
 		TestTrue("Lazy and plain greedy agree", Lazy.Sites == Plain.Sites);
+	});
+
+	It("times A* on a 512 x 512 visibility-cost grid, corner to corner", [this]()
+	{
+		// 5 m cells over 2.56 km: hills give slope, a smooth blob field stands in for exposure.
+		const Grid::FAreaGrid AreaGrid(FVector2D(-1280.0, -1280.0), 5.0, 512, 512);
+		Terrain::FGaussianHillHeightField Hills(0.0);
+		Terrain::FGaussianHillHeightField Blobs(0.0);
+		FRandomStream Random(2026);
+		for (int32 Index = 0; Index < 12; ++Index)
+		{
+			const FVector2D Center(Random.FRandRange(-1200.0, 1200.0), Random.FRandRange(-1200.0, 1200.0));
+			Hills.AddHill(Terrain::FGaussianHill{Center, Random.FRandRange(20.0, 80.0), Random.FRandRange(80.0, 250.0)});
+			Blobs.AddHill(Terrain::FGaussianHill{Center + FVector2D(150.0, 0.0), Random.FRandRange(0.4, 1.0), 300.0});
+		}
+		TArray<double> Exposure = Routing::FGridRouteGraph::SampleHeights(AreaGrid, Blobs);
+		for (double& Value : Exposure)
+		{
+			Value = FMath::Clamp(Value, 0.0, 1.0);
+		}
+
+		const Routing::FExposureRouteCostModel CostModel(Routing::FExposureRouteCostModel::FWeights{10.0, 2.0, 1.0});
+		const Routing::FGridRouteGraph Graph(AreaGrid, Routing::FGridRouteGraph::SampleHeights(AreaGrid, Hills), MoveTemp(Exposure), CostModel);
+		const Routing::FAStarPathfinder AStar;
+
+		Routing::FPathResult Path;
+		const double SearchMs = BestMilliseconds(3, [&]()
+		{
+			Path = AStar.FindPath(Graph, AreaGrid.ToIndex(FIntPoint(0, 0)), AreaGrid.ToIndex(FIntPoint(511, 511)));
+		});
+
+		const FString Line = FString::Printf(
+			TEXT("BENCHMARK route: A* on %d x %d cells (8-neighbour) | %.1f ms | %d of %d nodes expanded | path %d cells"),
+			AreaGrid.GetCellsX(), AreaGrid.GetCellsY(), SearchMs, Path.ExpandedNodes, AreaGrid.Num(), Path.Nodes.Num());
+		UE_LOG(LogGeoSightBenchmark, Display, TEXT("%s"), *Line);
+		AddInfo(Line);
+
+		TestTrue("Route found", Path.bFound);
 	});
 }
 
