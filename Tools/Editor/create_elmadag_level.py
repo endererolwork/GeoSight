@@ -2,7 +2,7 @@
 Creates the M1 level /Game/Maps/L_Elmadag:
   - CesiumGeoreference with its origin at Elmadag (Ankara)
   - Cesium World Terrain (ion asset 1) + Bing Maps Aerial imagery (ion asset 2)
-  - CesiumSunSky
+  - CesiumSunSky + an unbound PostProcessVolume clamping exposure to daylight
   - AGeoAnchoredMarker at its default Elmadag position
   - PlayerStart 1.5 km west of the marker, looking east
 
@@ -21,6 +21,9 @@ ORIGIN_HEIGHT_M = 2000.0          # ellipsoidal; a little above the ridge
 
 WORLD_TERRAIN_ASSET_ID = 1        # Cesium World Terrain
 BING_AERIAL_ASSET_ID = 2          # Bing Maps Aerial
+
+DAYLIGHT_MIN_EV100 = 12.0         # auto-exposure clamp for a physically based sun
+DAYLIGHT_MAX_EV100 = 16.0
 
 PLAYER_START_OFFSET_CM = unreal.Vector(-150000.0, 0.0, 30000.0)  # 1.5 km west, 300 m up
 PLAYER_START_ROTATION = unreal.Rotator(roll=0.0, pitch=-15.0, yaw=0.0)  # looking east, slightly down
@@ -66,6 +69,26 @@ def add_component(actor, component_class):
     return unreal.SubobjectDataBlueprintFunctionLibrary.get_object(data)
 
 
+def add_exposure_volume(actor_subsystem):
+    """Unbound post-process volume that clamps auto exposure to daylight values.
+
+    CesiumSunSky uses a physically based sun (~120,000 lux). With the extended
+    luminance range enabled (DefaultEngine.ini), Min/Max Brightness are EV100;
+    12-16 EV100 covers overcast to bright sun, so the view never blows out white.
+    """
+    volume = spawn(actor_subsystem, unreal.PostProcessVolume, "PostProcess_DaylightExposure")
+    volume.set_editor_property("unbound", True)
+
+    settings = volume.get_editor_property("settings")
+    settings.set_editor_property("override_auto_exposure_method", True)
+    settings.set_editor_property("auto_exposure_method", unreal.AutoExposureMethod.AEM_HISTOGRAM)
+    settings.set_editor_property("override_auto_exposure_min_brightness", True)
+    settings.set_editor_property("auto_exposure_min_brightness", DAYLIGHT_MIN_EV100)
+    settings.set_editor_property("override_auto_exposure_max_brightness", True)
+    settings.set_editor_property("auto_exposure_max_brightness", DAYLIGHT_MAX_EV100)
+    volume.set_editor_property("settings", settings)
+
+
 def main():
     level_subsystem = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actor_subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -88,6 +111,7 @@ def main():
     terrain.refresh_tileset()
 
     spawn(actor_subsystem, unreal.CesiumSunSky, "CesiumSunSky")
+    add_exposure_volume(actor_subsystem)
     spawn(actor_subsystem, unreal.GeoAnchoredMarker, "GeoAnchoredMarker_Elmadag")
     spawn(actor_subsystem, unreal.PlayerStart, "PlayerStart", PLAYER_START_OFFSET_CM, PLAYER_START_ROTATION)
 
