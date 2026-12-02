@@ -8,7 +8,7 @@
 | Terrain | Cesium for Unreal v2.17.0 (Cesium World Terrain + satellite imagery) |
 | Area | Elmadağ massif, south-east of Ankara, Türkiye |
 | Author | Ender Erol ([@endererolwork](https://github.com/endererolwork)) |
-| Status | M3 done — Monte Carlo visibility heatmap; next: M4 observer placement |
+| Status | M4 done — observer placement optimiser; next: M5 least-visible route |
 
 ---
 
@@ -44,10 +44,16 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 - **Compute Heatmap** / **Clear Heatmap** buttons in the Details panel (`CallInEditor`); read-only results show compute time, mean probability, worst standard error and terrain misses (cells whose tiles had not loaded).
 - Legend and per-observer toggle come with the UI in M6.
 
-### 2.4 Observer placement optimiser (M4)
-- Input: candidate positions (manual picks or auto-generated on ridges/peaks), number of posts *N*, AOI weights.
-- Objective: maximise weighted coverage `Σ w_c · (1 − Π_o (1 − P_o,c))` (probability at least one observer sees cell *c*).
-- Greedy algorithm with lazy evaluation (submodular objective → (1 − 1/e) guarantee), optional local-search refinement.
+### 2.4 Observer placement optimiser (M4, done)
+- **Candidates**: `ICandidateSiteGenerator`. `FHilltopSiteGenerator` samples the terrain at every cell centre and ranks local maxima first, then the remaining cells, highest first, keeping a minimum separation so sites spread over the area.
+- **Coverage matrix**: `FCoverageMatrixBuilder` runs the M3 Monte Carlo estimator once per candidate to fill `P[site][cell]`. This is the expensive step (sites × cells × samples sight lines); everything after it only reads the matrix.
+- **Objective**: `FCoverageObjective`, weighted coverage `F(S) = Σ w_c · (1 − Π_{s∈S} (1 − P_s,c))`, the expected weight of cells seen by at least one observer. Monotone and submodular.
+- **Strategies** behind `IObserverPlacementStrategy`:
+  - `FGreedyPlacementStrategy`: greedy max coverage, within (1 − 1/e) of the optimum. The lazy mode (CELF) keeps stale gains in a max-heap; by submodularity they are upper bounds, so it picks exactly the same sites with fewer gain evaluations. Ties go to the lower site index.
+  - `FAnnealingPlacementStrategy`: a decorator that refines another strategy's answer by simulated annealing (swap one chosen site for an unchosen one, geometric cooling, seeded). It returns the best set seen, so it is never worse than its input.
+  - `FExhaustivePlacementStrategy`: exact, C(n, k) evaluations; the reference the heuristics are tested against.
+- **Editor**: `AObserverPlacementPlanner` with **Optimise Observers** / **Clear Plan** buttons. It puts tall markers on the chosen sites and short ones on the other candidates, and drapes the combined coverage with the Viridis colour map. Read-only results show coverage %, the greedy coverage before annealing, and the time of the matrix and of the optimisation.
+- AOI weights are supported by the objective; editing them in the editor comes with the UI in M6.
 
 ### 2.5 Least-visible route (M5)
 - Grid over the AOI; each cell cost = `distance · (1 + α · P(seen)) + slope penalty`.
@@ -75,14 +81,14 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 
 | Module | Type | Contents |
 |---|---|---|
-| `GeoSightCore` | Runtime, no UObjects | geodetic types, height fields, line-of-sight service, area grid, sampling, detection models, Monte Carlo estimator, colour map + heatmap mesh; later: optimiser, A* |
+| `GeoSightCore` | Runtime, no UObjects | geodetic types, height fields, line-of-sight service, area grid, sampling, detection models, Monte Carlo estimator, colour map + heatmap mesh, candidate sites, coverage objective, placement strategies; later: A* |
 | `GeoSight` | Runtime | actors/components, Cesium adapters, heatmap rendering |
 | `GeoSightTests` | Editor | Automation specs for the core (`GeoSight.Core.*`) |
 | `GeoSightEditor` *(M6, optional)* | Editor | tools/panels |
 
 `GeoSightEditor` is added only when there is editor tooling to put in it.
 
-### 3.3 Key types (built through M3, then planned)
+### 3.3 Key types (built through M4, then planned)
 
 ```text
 // GeoSightCore (plain C++) - built
@@ -96,9 +102,13 @@ IDetectionModel            // M3: Probability(RangeMeters); FPerfectDetectionMod
 FMonteCarloVisibilityEstimator // M3: ILineOfSightQuery + IHeightField + ICellSampler + IDetectionModel -> FCellVisibility{P, SE}
 IColorMap, FViridisColorMap, FHeatmapMeshBuilder // M3: probability -> coloured, draped mesh (metres)
 
+ICandidateSiteGenerator, FHilltopSiteGenerator     // M4: candidate observer sites on high ground
+FCoverageMatrix, FCoverageMatrixBuilder            // M4: P[site][cell] from the Monte Carlo estimator
+FCoverageObjective                                 // M4: weighted probabilistic coverage, marginal gains
+IObserverPlacementStrategy                         // M4: Place(Objective, Count) -> FPlacementResult
+FGreedyPlacementStrategy, FAnnealingPlacementStrategy, FExhaustivePlacementStrategy  // M4
+
 // GeoSightCore - planned
-class  ICoverageScorer     { virtual double Score(const FCoverageMatrix&, TConstArrayView<int32> Chosen) const = 0; }
-class  FGreedyPlacementOptimiser // uses ICoverageScorer
 class  FAStarRouter        // uses a cost grid built from visibility
 
 // GeoSight (Unreal) - built
@@ -107,9 +117,13 @@ FWorldLineOfSightQuery     // M2: ILineOfSightQuery backed by UWorld line traces
 ULineOfSightDebugComponent // M2: green/red sight lines
 FWorldHeightField          // M3: IHeightField backed by a downward trace on the Cesium tiles
 AVisibilityHeatmap         // M3: Compute Heatmap button, procedural mesh overlay
+FVisibilityModelSettings   // M4: shared editor parameters of the Monte Carlo model (USTRUCT)
+FWorldVisibilityModel      // M4: composition root: world adapters + core strategies -> estimator
+FHeatmapRenderer           // M4: core FHeatmapMesh -> UProceduralMeshComponent
+AObserverPlacementPlanner  // M4: Optimise Observers button, site markers, coverage overlay
 
 // GeoSight - planned
-AObserverPost, ARoutePlanner
+ARoutePlanner
 ```
 
 Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeightField` so every algorithm is verified without streaming terrain.
@@ -126,7 +140,7 @@ Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeigh
 | **M1** | Cesium terrain + geo-anchored marker | Level shows Cesium World Terrain + imagery around Elmadağ; `AGeoAnchoredMarker` cube appears at the given lat/lon/height on Play |
 | **M2** ✓ | Line-of-sight service | `ILineOfSightQuery` + terrain trace implementation; debug draw of rays; Automation tests with an analytic heightfield |
 | **M3** ✓ | Monte Carlo visibility heatmap | Per-cell probability with sensor noise + terrain sampling; overlay on terrain; seedable, converges with sample count |
-| **M4** | Observer placement optimiser | Greedy (lazy) optimiser picks *N* posts; coverage % shown; tested against brute force on small cases |
+| **M4** ✓ | Observer placement optimiser | Greedy (lazy) optimiser picks *N* posts; coverage % shown; tested against brute force on small cases |
 | **M5** | Least-visible route | A* on visibility-cost grid; route drawn on terrain with exposure profile |
 | **M6** | UI / what-if tools | Interactive placement, parameter sliders, scenario comparison |
 | **M7** | Profiling, tests, polish | Unreal Insights captures, performance table, full Automation suite, README GIF |

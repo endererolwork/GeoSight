@@ -33,6 +33,12 @@ Level `Tools/Editor/create_elmadag_level.py` ile kod üzerinden kurulur (tekrar 
 4. **Play** → WASD + fare ile uç; küp doğuda, Elmadağ üzerinde.
 `Config/DefaultEngine.ini` editör ve oyun varsayılan haritası olarak `L_Elmadag`'i kullanır.
 
+Editörü açmadan (headless) da kurulabilir; editör kapalı olmalı:
+```powershell
+& "C:\Program Files\Epic Games\UE_5.3\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\GeoSight.uproject" -ExecutePythonScript="$PWD\Tools\Editor\build_level_headless.py" -unattended -nullrhi -nosplash -nopause
+```
+Level'da `VisibilityHeatmap_Elmadag` (**Compute Heatmap**) ve `ObserverPlacementPlanner_Elmadag` (**Optimise Observers**) hazır gelir; terrain karoları yüklendikten sonra butona bas.
+
 Elle kurmak istersen: Cesium paneli → *Quick Add* → Cesium World Terrain + Bing Maps Aerial, Cesium SunSky; georeference origin'i yukarıdaki değerlere ayarla; Place Actors'tan *Geo Anchored Marker* sürükle.
 
 Not: Water eklentisi `.uproject`'te kapalı (projede su yok). Açıksa editör "Missing Project Settings / Water Body Collision profile" uyarısı verir.

@@ -20,22 +20,23 @@ Design: [GDD.md](GDD.md) · Workflow (Turkish): [WORKFLOW.md](WORKFLOW.md)
 | M1 Cesium terrain + geo-anchored marker | done |
 | M2 Line-of-sight service | done (12/12 Automation tests passing) |
 | M3 Monte Carlo visibility heatmap | done (11 new Automation tests passing, 23 in total) |
-| M4 Observer placement optimiser | planned |
+| M4 Observer placement optimiser | done (8 new Automation tests + 2 benchmarks passing, 33 in total) |
 | M5 Least-visible route (A*) | planned |
 | M6 UI / what-if tools | planned |
 | M7 Profiling, tests, polish | planned |
 
 ## Performance
-*(Full table at M7 from Unreal Insights captures. Hardware: TBD.)*
+**Analytic-terrain benchmark** (headless, no Cesium, no physics): `GeoSight.Perf.AnalyticTerrain` ray-marches a three-hill `FGaussianHillHeightField` at 1 m steps and reports the best of several runs. Intel Core i7-13700HX, 32 GB, UE 5.3.2 Development editor, 22 worker threads.
 
-The heatmap reports its own wall-clock time (`LastComputeMilliseconds` in the Details panel and the log); traces run on the game thread by default (see GDD §2.2).
+| Scenario | Size | Serial | Parallel (`ParallelFor`) | Notes |
+|---|---|---|---|---|
+| Heatmap, 1 observer | 48×48 cells × 16 samples = 36,864 sight lines | 155.9 ms | 13.2 ms (×11.8) | parallel result is bit-identical; mesh build 0.10 ms |
+| Placement coverage matrix | 30 candidates × 32×32 cells × 8 samples = 245,760 sight lines | – | 79.4 ms | dominated by the line-of-sight tests |
+| Greedy placement, K = 5 of 30 | – | 0.105 ms lazy (79 gains) / 0.166 ms plain (140 gains) | – | same sites; coverage 86.7 % |
+| Heatmap / placement on live Cesium terrain | – | TBD (editor) | – | shown as `LastComputeMilliseconds` / `LastCoverageMatrixMilliseconds` in the Details panel |
+| A* route, 512×512 grid | – | – | – | M5 |
 
-| Scenario | Cells | Observers | Samples/cell | Time | Notes |
-|---|---|---|---|---|---|
-| Heatmap, 1 observer | 48×48 = 2,304 | 1 | 16 | – ms | ≈ 36,900 LOS traces + height traces, game thread |
-| Heatmap, 5 observers | – | 5 | – | – ms | |
-| Placement, N=5 of 200 candidates | – | – | – | – ms | |
-| A* route, 512×512 grid | – | – | – | – ms | |
+Run it with `Automation RunTests GeoSight.Perf` (see WORKFLOW.md). Full Unreal Insights captures come in M7.
 
 ## Build
 
