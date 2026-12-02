@@ -1,0 +1,179 @@
+# GeoSight — Çalışma Akışı
+
+Bu doküman projeyi kurmak, geliştirmek, test etmek ve yayınlamak için kişisel çalışma rehberidir.
+Tasarım için: [GDD.md](GDD.md).
+
+---
+
+## 1. Kurulum
+
+1. **Visual Studio 2022** — Visual Studio Installer → *Game development with C++* iş yükü (MSVC v143, Windows 10/11 SDK).
+2. **Unreal Engine 5.3** — bilgisayarda kurulu (5.3.2). İleride 5.5'e geçiş planlı.
+3. **Cesium for Unreal v2.17.0** — Cesium yalnızca son 3 UE sürümünü desteklediği için Fab artık 5.3'e kurmuyor. 5.3 için son sürüm v2.17.0; resmi GitHub release'inden proje içine kurulur (aşağıda 5. adım, `Tools/Setup-Cesium.ps1`). `Plugins/CesiumForUnreal/` git-ignored, her klonda script ile indirilir.
+   - 5.5'e geçerken: `.uproject` → `EngineAssociation` = 5.5, `Plugins/CesiumForUnreal` klasörünü sil, script'i `-Version 2.28.0 -EngineTag 55` ile çalıştır (veya Fab'dan motora kur ve klasörü sil).
+4. **Git + Git LFS**
+   ```powershell
+   git lfs install
+   ```
+5. **Repoyu klonla ve hook'u aç**
+   ```powershell
+   git clone https://github.com/endererolwork/GeoSight.git
+   cd GeoSight
+   git config core.hooksPath Tools/hooks
+   powershell -ExecutionPolicy Bypass -File Tools/Setup-Cesium.ps1   # Cesium v2.17.0 (UE 5.3), ~1 GB
+   ```
+6. `GeoSight.uproject` → sağ tık → *Generate Visual Studio project files* → `GeoSight.sln` → **Development Editor | Win64** → Build.
+7. Editörde **Cesium** paneli → *Connect to Cesium ion* → tarayıcıda giriş.
+
+### İlk level (M1)
+1. File → New Level → **Empty Open World** (veya Basic) → `Content/Maps/L_Elmadag` olarak kaydet.
+2. Cesium paneli → *Quick Add* → **Cesium World Terrain + Bing Maps Aerial imagery** (Google Photorealistic 3D Tiles da seçilebilir ama analiz için DEM tabanlı terrain daha uygun).
+3. Outliner'da `CesiumGeoreference` → Origin: Latitude **39.8167**, Longitude **33.0061**, Height **1700**.
+4. *Quick Add* → **Cesium SunSky** (varsa sahnedeki eski Directional Light / SkyAtmosphere'ı sil).
+5. Place Actors'ta **Geo Anchored Marker** ara → sahneye sürükle (varsayılan koordinatlar Elmadağ).
+6. `DynamicPawn` veya kamerayı georeference'a yakın tut → **Play**: küp Elmadağ üzerinde görünmeli.
+7. Project Settings → Maps & Modes → Editor/Game Default Map = `L_Elmadag`.
+
+---
+
+## 2. Klasör yapısı
+
+```text
+GeoSight/
+├─ GeoSight.uproject          # CesiumForUnreal eklentisi açık
+├─ Config/                    # Default*.ini (token YOK)
+├─ Content/                   # .uasset/.umap → Git LFS
+│  └─ CesiumSettings/CesiumIonServers/   # token burada → .gitignore
+├─ Source/
+│  ├─ GeoSight.Target.cs / GeoSightEditor.Target.cs
+│  └─ GeoSight/
+│     ├─ GeoSight.Build.cs    # Core, CoreUObject, Engine, CesiumRuntime
+│     ├─ Public/Geo/GeoAnchoredMarker.h
+│     └─ Private/Geo/GeoAnchoredMarker.cpp
+│  (M2+) GeoSightCore/        # UObject'siz saf C++ çekirdek
+│  (M2+) GeoSightTests/       # Automation testleri
+├─ Plugins/CesiumForUnreal/   # Setup-Cesium.ps1 ile indirilir → .gitignore
+├─ Tools/hooks/               # pre-commit (token kontrolü) + Git LFS hook'ları
+├─ Tools/Setup-Cesium.ps1     # Cesium v2.17.0 (UE 5.3) indirme script'i
+├─ Docs/media/                # GIF, ekran görüntüleri (LFS)
+├─ GDD.md  README.md  WORKFLOW.md
+```
+
+---
+
+## 3. 4 haftalık plan (günde 2–3 saat)
+
+| Hafta | Gün | İş | Milestone |
+|---|---|---|---|
+| **1** | 1 | Kurulum, proje, repo, dokümanlar, `AGeoAnchoredMarker` | M1 |
+| | 2 | Level: georeference, terrain, imagery, SunSky; marker'ı doğrula | M1 |
+| | 3 | `GeoSightCore` modülü, `IVisibilityQuery`, analitik heightfield sahtesi | M2 |
+| | 4 | `FTerrainLineTraceQuery` (Cesium tile collision), debug draw | M2 |
+| | 5 | LOS Automation testleri, tile LOD/yüklenme sorunları | M2 |
+| **2** | 6 | AOI grid, `ISampler` (jitter), `IDetectionModel` (lojistik Pd) | M3 |
+| | 7 | `FMonteCarloVisibility`, seed'li `FRandomStream`, standart hata | M3 |
+| | 8 | Async hesaplama (`ParallelFor` / `UE::Tasks`) | M3 |
+| | 9 | Heatmap overlay (dinamik texture + decal/material), lejant | M3 |
+| | 10 | Yakınsama testleri, ilk Insights ölçümü | M3 |
+| **3** | 11 | Aday nokta üretimi (sırtlar/tepeler), kapsama matrisi | M4 |
+| | 12 | Lazy greedy optimizer + brute force karşılaştırma testi | M4 |
+| | 13 | Maliyet grid'i (görünürlük + eğim), `FAStarRouter` | M5 |
+| | 14 | Rota çizimi, maruziyet profili, A* testleri | M5 |
+| | 15 | Tampon / hata düzeltme | M4–M5 |
+| **4** | 16 | UMG paneli: gözcü ekle/sil/sürükle, slider'lar | M6 |
+| | 17 | Senaryo karşılaştırma (A/B), incremental yeniden hesap | M6 |
+| | 18 | Unreal Insights profil, darboğaz optimizasyonu | M7 |
+| | 19 | Test paketini tamamla, performans tablosunu doldur | M7 |
+| | 20 | GIF kaydı, README cilası, v1.0 tag | M7 |
+
+---
+
+## 4. Kullanılan Unreal / Cesium API'leri (Unity karşılıklarıyla)
+
+| Unreal / Cesium | Ne işe yarar | Unity karşılığı |
+|---|---|---|
+| `AActor` | Sahnedeki nesne | `GameObject` + `MonoBehaviour` |
+| `UActorComponent` / `USceneComponent` | Davranış / transform bileşeni | `Component` / `Transform` |
+| `UStaticMeshComponent` | Mesh çizimi | `MeshFilter` + `MeshRenderer` |
+| `UPROPERTY(EditAnywhere)` | Inspector'da düzenlenebilir alan | `[SerializeField]` |
+| `UFUNCTION(BlueprintCallable)` | Blueprint'ten çağrılabilir fonksiyon | `public` metot / UnityEvent |
+| `BeginPlay()` | Oyun başlarken | `Start()` |
+| `Tick()` | Her kare | `Update()` |
+| `OnConstruction()` | Editörde yerleştirme/değişimde | `OnValidate()` (+ `[ExecuteAlways]`) |
+| `PostEditChangeProperty()` | Inspector'da alan değişince | `OnValidate()` |
+| `CreateDefaultSubobject<T>()` | Constructor'da bileşen oluştur | `AddComponent<T>()` / prefab |
+| `ConstructorHelpers::FObjectFinder` | Asset referansı | `Resources.Load` / serialized ref |
+| `UWorld::LineTraceSingleByChannel` | Işın testi | `Physics.Raycast` |
+| `ParallelFor`, `UE::Tasks` | Paralel iş | `Parallel.For`, Job System |
+| `FRandomStream` | Seed'li rastgele | `System.Random(seed)` / `Unity.Mathematics.Random` |
+| `UE_LOG` | Log | `Debug.Log` |
+| `ACesiumGeoreference` | Dünya orijinini lat/lon'a bağlar | `CesiumGeoreference` (Cesium for Unity) |
+| `UCesiumGlobeAnchorComponent` | Aktörü lat/lon/yükseklikte sabitler | `CesiumGlobeAnchor` |
+| `ACesium3DTileset` | Terrain / 3D Tiles akışı | `Cesium3DTileset` |
+| `UCesiumIonRasterOverlay` | Uydu görüntüsü katmanı | `CesiumIonRasterOverlay` |
+| `ACesiumSunSky` | Konuma göre güneş/atmosfer | `CesiumSunSky` (Unity'de manuel ışık) |
+| Automation Spec (`BEGIN_DEFINE_SPEC`) | Birim/entegrasyon testi | Unity Test Framework (NUnit) |
+| Unreal Insights | Profilleme | Unity Profiler |
+
+---
+
+## 5. Test ve profilleme
+
+### Automation testleri (M2'den itibaren)
+- Testler `GeoSightTests` modülünde, isim önekiyle: `GeoSight.Core.Visibility.*`, `GeoSight.Core.Placement.*`, `GeoSight.Core.Routing.*`.
+- Çekirdek algoritmalar sahte `IVisibilityQuery` (analitik tepe/vadi) ile test edilir; dünya veya Cesium gerekmez.
+- Editörden: *Tools → Session Frontend → Automation* → `GeoSight` filtrele → Start.
+- Komut satırından:
+  ```powershell
+  & "C:\Program Files\Epic Games\UE_5.3\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "$PWD\GeoSight.uproject" -ExecCmds="Automation RunTests GeoSight; Quit" -unattended -nopause -nullrhi -log
+  ```
+
+### Unreal Insights
+1. Editörü `-trace=cpu,gpu,frame,bookmark,task` ile başlat (veya konsolda `Trace.Start cpu,frame,task`).
+2. Hesaplamaları `TRACE_CPUPROFILER_EVENT_SCOPE(GeoSight_MonteCarlo)` gibi scope'larla işaretle.
+3. `Engine\Binaries\Win64\UnrealInsights.exe` → son trace'i aç → Timing Insights.
+4. Sonuçları README'deki performans tablosuna yaz (donanım bilgisiyle).
+
+### Hızlı kontroller
+- `stat unit`, `stat fps`, `stat game` — kare süresi.
+- `ShowFlag.Collision 1` — Cesium tile collision'ı görmek için.
+
+---
+
+## 6. Git kuralları
+
+- Ana dal: `main`. İş dalları: `feature/m2-los-service`, `fix/heatmap-seams`.
+- **Conventional Commits**: `feat(m2): add terrain line-trace visibility query`, `fix:`, `test:`, `docs:`, `perf:`, `refactor:`, `chore:`.
+- Her milestone sonunda tag: `v0.1-m1`, `v0.2-m2` …
+- Binary dosyalar LFS'te (`.gitattributes`). Kontrol: `git lfs ls-files`.
+- Commit öncesi: `git status` ile `Saved/`, `Intermediate/` gibi klasörlerin girmediğini kontrol et.
+
+### Cesium ion token
+Repo **public** olduğu için token asla commit edilmez.
+
+- Cesium for Unreal 2.x token'ı `Content/CesiumSettings/CesiumIonServers/` altındaki asset'te tutar. Bu klasör `.gitignore`'da; Cesium paneline giriş yapınca yeniden oluşur.
+- `Config/DefaultGame.ini` içinde `CesiumRuntimeSettings` bölümüne token değeri **yazılmaz**.
+- `Tools/hooks/pre-commit` her commit'te staged dosyaları tarar ve şunları reddeder:
+  - JWT biçimli dizgiler (`eyJ…` ile başlayan üç parçalı token),
+  - değeri dolu bir `DefaultIonAccessToken` satırı,
+  - `Content/CesiumSettings/CesiumIonServers/` altındaki dosyalar.
+  LFS dosyalarında pointer yerine diskteki gerçek dosya taranır.
+- Kurulum (her klonda bir kez):
+  ```powershell
+  git config core.hooksPath Tools/hooks
+  ```
+  (Git LFS hook'ları da `Tools/hooks` içinde, yani LFS bozulmaz.)
+- `--no-verify` kullanma. Token sızarsa: https://ion.cesium.com/tokens → revoke → yeni token.
+
+---
+
+## 7. CV satırı
+
+> **GeoSight** — UE5 C++ ve Cesium for Unreal ile gerçek Ankara arazisinde gözetleme noktası yerleşimi ve en az görünür rota için Monte Carlo görüş hattı (line-of-sight) karar destek aracı; lazy-greedy yerleşim optimizasyonu, görünürlük maliyetli A*, Automation testleri ve Unreal Insights profillemesi. *(github.com/endererolwork/GeoSight)*
+
+## 8. Mülakat konuşma noktaları
+
+1. **Neden Monte Carlo?** Tek ışın ya görür ya görmez; gerçekte sensör konumu, göz yüksekliği ve DEM çözünürlüğü belirsiz. Hücre başına örnekleyip olasılık + standart hata vermek kararın ne kadar güvenilir olduğunu gösteriyor; seed'li olduğu için tekrarlanabilir ve test edilebilir.
+2. **Yerleşim optimizasyonu:** "En az bir gözcünün görme olasılığı" amaç fonksiyonu submodular; bu yüzden greedy (1 − 1/e) garantisi veriyor. Lazy evaluation ile maliyet ciddi düşüyor; küçük örneklerde brute force ile doğruladım.
+3. **Mimari:** Algoritmalar UObject'siz saf C++ çekirdekte, Unreal tarafı ince adaptörler. `IVisibilityQuery`, `ISampler`, `IDetectionModel` arayüzleri sayesinde testte analitik arazi, uygulamada Cesium terrain kullanılıyor (Dependency Inversion, Open/Closed).
+4. **Performans ve büyük dünya:** Hücre × gözcü × örnek patlaması → `ParallelFor`, yakınsayan hücrelerde erken durma, LOS önbelleği; Insights ile ölçtüm. Cesium georeference orijinini bölgeye koyup double-precision koordinatlarla float hassasiyet sorunlarından kaçındım; tile LOD'unun sonucu etkilemesini kontrol altına aldım.
