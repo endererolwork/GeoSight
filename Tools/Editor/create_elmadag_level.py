@@ -163,6 +163,14 @@ def spawn_planner(actor_subsystem, heatmap_material, site_material):
     return planner
 
 
+def spawn_route_planner(actor_subsystem, observer, route_material):
+    """Least-visible route across the massif, watched by the marker; press "Plan Route" once the terrain is loaded."""
+    route = spawn(actor_subsystem, unreal.RoutePlanner, "RoutePlanner_Elmadag")
+    route.set_editor_property("observers", [observer])
+    route.set_editor_property("route_material", route_material)
+    return route
+
+
 def main():
     level_subsystem = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actor_subsystem = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
@@ -191,13 +199,15 @@ def main():
     marker = spawn_marker(actor_subsystem, marker_material)
     spawn_heatmap(actor_subsystem, marker, heatmap_material)
     spawn_planner(actor_subsystem, heatmap_material, marker_material)
+    spawn_route_planner(actor_subsystem, marker, heatmap_material)
     spawn(actor_subsystem, unreal.PlayerStart, "PlayerStart", PLAYER_START_OFFSET_CM, PLAYER_START_ROTATION)
 
     if not level_subsystem.save_current_level():
         raise RuntimeError("Could not save " + MAP_PATH)
 
     log("Created " + MAP_PATH + ". Once the terrain has loaded, select VisibilityHeatmap_Elmadag and press Compute Heatmap,"
-        " or ObserverPlacementPlanner_Elmadag and press Optimise Observers.")
+        " ObserverPlacementPlanner_Elmadag and press Optimise Observers,"
+        " or RoutePlanner_Elmadag and press Plan Route.")
 
 
 main()
