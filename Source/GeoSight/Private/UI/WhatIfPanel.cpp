@@ -4,6 +4,7 @@
 
 #include "Scenario/ScenarioComparer.h"
 #include "Styling/CoreStyle.h"
+#include "Visualization/ColorMap.h"
 #include "UI/GeoSightPlayerController.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSlider.h"
@@ -66,6 +67,16 @@ void SWhatIfPanel::Construct(const FArguments& InArgs)
 				+ SHorizontalBox::Slot().AutoWidth()[MakeButton(LOCTEXT("ViewA", "A (1)"), [this]() { if (Controller.IsValid()) { Controller->ShowScenarioA(); } })]
 				+ SHorizontalBox::Slot().AutoWidth()[MakeButton(LOCTEXT("ViewB", "B (2)"), [this]() { if (Controller.IsValid()) { Controller->ShowScenarioB(); } })]
 				+ SHorizontalBox::Slot().AutoWidth()[MakeButton(LOCTEXT("ViewDiff", "B - A (3)"), [this]() { if (Controller.IsValid()) { Controller->ShowDifference(); } })]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 0.0f)
+			[
+				MakeLegend(GeoSight::Visualization::FViridisColorMap(), LOCTEXT("LegendLow", "0 %"),
+					LOCTEXT("LegendProbability", "seen probability"), LOCTEXT("LegendHigh", "100 %"), false)
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 0.0f)
+			[
+				MakeLegend(GeoSight::Visualization::FDivergingColorMap(), LOCTEXT("LegendLess", "-100 %"),
+					LOCTEXT("LegendDifference", "B - A: seen less / more"), LOCTEXT("LegendMore", "+100 %"), true)
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 8.0f, 0.0f, 0.0f)
 			[
@@ -135,6 +146,56 @@ TSharedRef<SWidget> SWhatIfPanel::MakeButton(const FText& Label, TFunction<void(
 			SNew(SButton)
 			.Text(Label)
 			.OnClicked_Lambda([Action]() { Action(); return FReply::Handled(); })
+		];
+}
+
+bool SWhatIfPanel::IsShowingDifference() const
+{
+	return Comparer.IsValid() && Comparer->GetView() == EScenarioView::Difference;
+}
+
+TSharedRef<SWidget> SWhatIfPanel::MakeLegend(const GeoSight::Visualization::IColorMap& ColorMap, const FText& Low, const FText& Title, const FText& High, bool bDifference)
+{
+	// A strip of swatches sampled from the same colour map the overlay mesh uses.
+	constexpr int32 Swatches = 32;
+	constexpr float SwatchWidth = 10.0f;
+	TSharedRef<SHorizontalBox> Strip = SNew(SHorizontalBox);
+	for (int32 Index = 0; Index < Swatches; ++Index)
+	{
+		const double Value = (Index + 0.5) / Swatches;
+		Strip->AddSlot().AutoWidth()
+		[
+			SNew(SBorder)
+			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FLinearColor(ColorMap.Map(Value)))
+			.Padding(0.0f)
+			[
+				SNew(SBox).WidthOverride(SwatchWidth).HeightOverride(12.0f)
+			]
+		];
+	}
+
+	return SNew(SVerticalBox)
+		.Visibility_Lambda([this, bDifference]()
+		{
+			return IsShowingDifference() == bDifference ? EVisibility::Visible : EVisibility::Collapsed;
+		})
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(STextBlock).Text(Title).ColorAndOpacity(FLinearColor(0.85f, 0.85f, 0.85f))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 2.0f)
+		[
+			Strip
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SBox).WidthOverride(Swatches * SwatchWidth)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.0f)[SNew(STextBlock).Text(Low)]
+				+ SHorizontalBox::Slot().AutoWidth()[SNew(STextBlock).Text(High)]
+			]
 		];
 }
 
