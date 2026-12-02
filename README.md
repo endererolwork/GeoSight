@@ -3,8 +3,13 @@
 **Where should the observation posts go, and which route stays out of sight?**
 GeoSight answers both on real terrain around Ankara, using Monte Carlo line-of-sight sampling in Unreal Engine 5 (C++) with Cesium for Unreal.
 
-![GeoSight demo](Docs/media/demo.gif)
-*(GIF placeholder: added at milestone M7)*
+| Probability of being seen from the post (Monte Carlo) | Three observers placed by the optimiser |
+|---|---|
+| ![Visibility heatmap](Docs/media/01_visibility_heatmap.jpg) | ![Observer placement](Docs/media/02_observer_placement.jpg) |
+| **Least-visible route** (thin white line) over the exposure field | **What-if**: B − A after adding one post (red = seen more) |
+| ![Least-visible route](Docs/media/03_least_visible_route.jpg) | ![Scenario difference](Docs/media/04_scenario_difference.jpg) |
+
+*Live Cesium World Terrain + Bing imagery, Elmadağ massif. All four images and the live timings below come from one scripted run: `Tools/Editor/capture_showcase.py`.*
 
 ## What it does
 - Streams real terrain and imagery of the **Elmadağ** area (Ankara) through Cesium for Unreal.
@@ -23,8 +28,8 @@ Design: [GDD.md](GDD.md) · Workflow (Turkish): [WORKFLOW.md](WORKFLOW.md)
 | M3 Monte Carlo visibility heatmap | done (11 new Automation tests passing, 23 in total) |
 | M4 Observer placement optimiser | done (8 new Automation tests + 2 benchmarks passing, 33 in total) |
 | M5 Least-visible route (A*) | done (8 new Automation tests + 1 benchmark passing, 42 in total) |
-| M6 UI / what-if tools | done (5 new Automation tests passing, 47 in total) |
-| M7 Profiling, tests, polish | planned |
+| M6 UI / what-if tools | done (5 new Automation tests passing) |
+| M7 Profiling, tests, polish | done: full suite **46/46 passing** (43 tests + 3 benchmarks), live Cesium timings, Insights trace, colour legend |
 
 ## Performance
 **Analytic-terrain benchmark** (headless, no Cesium, no physics): `GeoSight.Perf.AnalyticTerrain` ray-marches a three-hill `FGaussianHillHeightField` at 1 m steps and reports the best of several runs. Intel Core i7-13700HX, 32 GB, UE 5.3.2 Development editor, 22 worker threads.
@@ -34,10 +39,85 @@ Design: [GDD.md](GDD.md) · Workflow (Turkish): [WORKFLOW.md](WORKFLOW.md)
 | Heatmap, 1 observer | 48×48 cells × 16 samples = 36,864 sight lines | 155.9 ms | 13.2 ms (×11.8) | parallel result is bit-identical; mesh build 0.10 ms |
 | Placement coverage matrix | 30 candidates × 32×32 cells × 8 samples = 245,760 sight lines | – | 79.4 ms | dominated by the line-of-sight tests |
 | Greedy placement, K = 5 of 30 | – | 0.105 ms lazy (79 gains) / 0.166 ms plain (140 gains) | – | same sites; coverage 86.7 % |
-| Heatmap / placement on live Cesium terrain | – | TBD (editor) | – | shown as `LastComputeMilliseconds` / `LastCoverageMatrixMilliseconds` in the Details panel |
 | A* route, 512×512 grid, corner to corner | 262,144 cells, 8-neighbour, exposure + slope cost | 47.9 ms | – | 232,678 nodes expanded, path of 682 cells |
 
-Run it with `Automation RunTests GeoSight.Perf` (see WORKFLOW.md). Full Unreal Insights captures come in M7.
+Run it with `Automation RunTests GeoSight.Perf` (see WORKFLOW.md).
+
+**Live Cesium terrain** (same machine, editor with a window, Cesium World Terrain streamed in 8 s; traces are physics line traces against the tile colliders on the game thread, because Cesium adds and removes colliders while streaming). 0 terrain misses in every run.
+
+| Tool | Size | Time | Result |
+|---|---|---|---|
+| Heatmap (Compute Heatmap) | 48×48 cells of 25 m × 16 samples = 36,864 sight lines | 192 ms | mean seen probability 37.8 % |
+| Placement coverage matrix (Optimise Observers) | 30 hilltop candidates × 32×32 cells × 16 samples = 491,520 sight lines | 1,364 ms | |
+| Greedy + annealing, K = 3 | 30 candidates | 11.2 ms | 86.2 % weighted coverage |
+| Route exposure field (Plan Route) | 101×73 cells of 30 m | 356 ms | |
+| A* least-visible route | 7,373 cells | 0.83 ms (3,650 nodes expanded) | **12 m in sight over 3,192 m**, against 1,353 m in sight on the 2,804 m shortest path |
+| What-if compare, first run | A: marker; B: marker + post on the best planned site | 239 ms (3 rows estimated) | coverage 41.7 % → 56.2 % |
+| What-if compare, nothing changed | | 3.7 ms (0 rows) | everything from `FVisibilityRowCache` |
+
+Live line traces cost roughly as much per sight line as the serial analytic benchmark (~5 µs), so the heatmap is about as fast as the serial analytic one; the placement matrix is the expensive step (half a million sight lines).
+
+### Unreal Insights
+The core algorithms carry `TRACE_CPUPROFILER_EVENT_SCOPE` markers (`GeoSight_MonteCarloVisibility`, `GeoSight_CoverageMatrix`, `GeoSight_GreedyPlacement`, `GeoSight_AnnealingPlacement`, `GeoSight_AStar`, `GeoSight_ScenarioEvaluate`). Capture and export headlessly:
+```powershell
+UnrealEditor-Cmd.exe GeoSight.uproject -ExecCmds="Automation RunTests GeoSight.Perf; Quit" -trace=cpu -tracefile=Saved/Profiling/perf.utrace -unattended -nullrhi
+UnrealInsights.exe -OpenTraceFile=Saved/Profiling/perf.utrace -NoUI -AutoQuit -ExecOnAnalysisCompleteCmd="TimingInsights.ExportTimerStatistics C:/full/path/timers.csv -threads=*"
+```
+The export of the benchmark run is in [Docs/profiling/perf_benchmarks_timers.csv](Docs/profiling/perf_benchmarks_timers.csv): A* 48.1 ms average over 3 runs, coverage matrix 81.2 ms, greedy 0.10–0.16 ms per call, which matches the numbers in the table above.
+
+## Architecture
+Dependencies point one way: the Unreal actors are thin adapters around plain C++ in `GeoSightCore`, which knows nothing about Unreal worlds, physics or Cesium and is tested on analytic terrain.
+
+```mermaid
+flowchart LR
+  subgraph GeoSight["GeoSight module (Unreal adapters)"]
+    A1[AVisibilityHeatmap]
+    A2[AObserverPlacementPlanner]
+    A3[ARoutePlanner]
+    A4[AScenarioComparer]
+    UI[AGeoSightPlayerController + SWhatIfPanel]
+    W[FWorldVisibilityModel<br/>FWorldHeightField · FWorldLineOfSightQuery]
+    G[FGeoreferenceConverter]
+  end
+  subgraph Core["GeoSightCore (plain C++, no UObjects)"]
+    T[IHeightField · ILineOfSightQuery]
+    V[FMonteCarloVisibilityEstimator<br/>ICellSampler · IDetectionModel]
+    P[FCoverageObjective<br/>IObserverPlacementStrategy: greedy, annealing, exhaustive]
+    R[IPathfinder: FAStarPathfinder<br/>IRouteCostModel · FGridRouteGraph]
+    S[FVisibilityRowCache · FScenarioEvaluator]
+    Z[FHeatmapMeshBuilder · IColorMap]
+  end
+  Cesium[(Cesium tiles<br/>+ colliders)]
+  A1 & A2 & A3 & A4 --> W
+  UI --> A4
+  A3 & A4 --> G
+  W -->|implements| T
+  W --> Cesium
+  A1 & A2 & A3 & A4 --> Z
+  V --> T
+  P --> V
+  R --> V
+  S --> V
+  S --> R
+```
+
+## Tests
+46 Automation specs (`GeoSightTests`, Editor module) run headlessly in about 4 s:
+```powershell
+UnrealEditor-Cmd.exe GeoSight.uproject -ExecCmds="Automation RunTests GeoSight; Quit" -unattended -nullrhi -nosplash -nopause
+```
+| Filter | Tests | Covers |
+|---|---|---|
+| `GeoSight.Core.Geo` | 4 | geodetic clamping, Cesium axis order |
+| `GeoSight.Core.Visibility.LineOfSight` | 8 | ray marching against analytic hills, eye/target heights |
+| `GeoSight.Core.Visibility.MonteCarlo` | 8 | sampler, logistic detection, convergence, determinism (serial = parallel) |
+| `GeoSight.Core.Visualization` | 3 | heatmap mesh, Viridis colour map |
+| `GeoSight.Core.Placement` | 8 | coverage objective, greedy within (1 − 1/e) of exhaustive, lazy = plain, annealing bounds, hilltop picked |
+| `GeoSight.Core.Routing` | 7 | cost model, A* = Dijkstra cost, unreachable goals, route leaves the observer's side of a hill, determinism |
+| `GeoSight.Core.Scenario` | 5 | row cache re-estimates only moved observers, A/B deltas, diverging colour map |
+| `GeoSight.Perf.AnalyticTerrain` | 3 | the benchmarks above |
+
+The live-terrain run is a script, not an Automation test, because it needs a rendering editor with network access: `UnrealEditor.exe GeoSight.uproject -ExecutePythonScript="<repo>/Tools/Editor/capture_showcase.py"` opens a window, waits for the terrain, presses every tool's button, writes `Saved/Showcase/results.json` and four screenshots, and quits (about a minute).
 
 ## Build
 

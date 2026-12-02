@@ -169,6 +169,13 @@ GeoSight/
 2. Hesaplamaları `TRACE_CPUPROFILER_EVENT_SCOPE(GeoSight_MonteCarlo)` gibi scope'larla işaretle.
 3. `Engine\Binaries\Win64\UnrealInsights.exe` → son trace'i aç → Timing Insights.
 4. Sonuçları README'deki performans tablosuna yaz (donanım bilgisiyle).
+5. Başsız (UI'sız) dışa aktarma: `UnrealInsights.exe -OpenTraceFile=<trace> -NoUI -AutoQuit -ExecOnAnalysisCompleteCmd="TimingInsights.ExportTimerStatistics C:/tam/yol/timers.csv -threads=*"`. CSV yolunda boşluk olmasın (iç içe tırnak çalışmıyor). Benchmark çıktısı: `Docs/profiling/perf_benchmarks_timers.csv`.
+
+### Canlı Cesium ölçümü + README görselleri (M7)
+```powershell
+& "C:\Program Files\Epic Games\UE_5.3\Engine\Binaries\Win64\UnrealEditor.exe" "$PWD\GeoSight.uproject" -ExecutePythonScript="$PWD/Tools/Editor/capture_showcase.py" -unattended -nosplash -nopause
+```
+Editör penceresi açılır, terrain yüklenince dört butona sırayla basar, `Saved/Showcase/results.json` ve dört ekran görüntüsü yazar, ~1 dakikada kapanır. Pencere şart: `-nullrhi` / `-RenderOffscreen` ile Cesium karo seçmez. Görselleri JPEG'e çevirip `Docs/media/`'ya koy.
 
 ### Hızlı kontroller
 - `stat unit`, `stat fps`, `stat game` — kare süresi.

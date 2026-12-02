@@ -8,7 +8,7 @@
 | Terrain | Cesium for Unreal v2.17.0 (Cesium World Terrain + satellite imagery) |
 | Area | Elmadağ massif, south-east of Ankara, Türkiye |
 | Author | Ender Erol ([@endererolwork](https://github.com/endererolwork)) |
-| Status | M6 done — what-if tools; next: M7 profiling and polish |
+| Status | M7 done — profiling, full test suite (46/46), live Cesium timings, polish |
 
 ---
 
@@ -37,12 +37,12 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 - **Estimator** — `P(visible) = mean(Pd(r_i) · LOS_i)` over samples, with the standard error reported so the user sees how converged a cell is.
 - Deterministic seeds so results are reproducible and testable: every cell owns an `FRandomStream` seeded from `HashCombine(Seed, CellIndex)`, so the result does not depend on cell order or thread scheduling.
 - Sampling is stratified: the cell is split into ⌈√k⌉² strata and one jittered point is drawn per stratum (`FStratifiedCellSampler`), which lowers variance compared with plain uniform sampling.
-- **Threading.** `FMonteCarloVisibilityEstimator` uses `ParallelFor` over cells. The core is thread-safe (const strategies, per-cell RNG, per-cell output slot), so tests run it in parallel and check it matches the serial result bit for bit. In the editor, `AVisibilityHeatmap` keeps `bParallelTraces = false` by default: the Unreal adapters call `UWorld::LineTraceSingleByChannel`, and while scene queries are safe from worker threads once physics is idle, Cesium can add or remove tile colliders on the game thread at the same time. Parallel traces are an opt-in (advanced) setting; M7 profiling decides whether to move the work to an async task over a snapshot of the tiles.
+- **Threading.** `FMonteCarloVisibilityEstimator` uses `ParallelFor` over cells. The core is thread-safe (const strategies, per-cell RNG, per-cell output slot), so tests run it in parallel and check it matches the serial result bit for bit. In the editor, `AVisibilityHeatmap` keeps `bParallelTraces = false` by default: the Unreal adapters call `UWorld::LineTraceSingleByChannel`, and while scene queries are safe from worker threads once physics is idle, Cesium can add or remove tile colliders on the game thread at the same time. Parallel traces are an opt-in (advanced) setting. M7 profiling kept the game-thread default (see 2.7); an async task over a snapshot of the tiles would be the next step if the areas grow.
 
 ### 2.3 Heatmap overlay (M3, done)
 - `AVisibilityHeatmap` builds one quad per cell on a `UProceduralMeshComponent`, draped a few metres above the terrain (corner heights from `FWorldHeightField`, a downward trace on the Cesium tiles). Vertex colours come from the Viridis palette (perceptually uniform, colour-blind safe) and a translucent vertex-colour material.
 - **Compute Heatmap** / **Clear Heatmap** buttons in the Details panel (`CallInEditor`); read-only results show compute time, mean probability, worst standard error and terrain misses (cells whose tiles had not loaded).
-- A per-scenario view switch came with M6 (`AScenarioComparer`); a colour legend is part of M7 polish.
+- A per-scenario view switch came with M6 (`AScenarioComparer`); M7 added a colour legend to the Play panel that follows the shown overlay (probability or B − A).
 
 ### 2.4 Observer placement optimiser (M4, done)
 - **Candidates**: `ICandidateSiteGenerator`. `FHilltopSiteGenerator` samples the terrain at every cell centre and ranks local maxima first, then the remaining cells, highest first, keeping a minimum separation so sites spread over the area.
@@ -71,8 +71,12 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
   - the panel shows posts, coverage, route length and metres in sight for A and B, and has sliders for B's detection range and exposure weight (applied when released).
 - `GeoSightEditor` was not needed: the editor tooling is `CallInEditor` buttons and Details-panel sliders.
 
-### 2.7 Quality (M7)
-- Unreal Automation tests for core algorithms; Unreal Insights traces; README with GIF and performance table.
+### 2.7 Quality (M7, done)
+- **Tests**: 46 Automation specs (43 tests + 3 benchmarks), all passing headlessly in about 4 s.
+- **Profiling**: `TRACE_CPUPROFILER_EVENT_SCOPE` markers in the core; a CPU trace of the benchmark run is exported with Unreal Insights' `TimingInsights.ExportTimerStatistics` (Docs/profiling).
+- **Live measurements**: `Tools/Editor/capture_showcase.py` drives every tool on streamed Cesium terrain, records the timings and takes the README screenshots (a screenshot set replaces the planned GIF).
+- **Bugs found by the live run and fixed**: (1) the level had no georeference tagged as Cesium's default, so the first lookup spawned a second georeference at Cesium's default origin (Denver) and the marker was anchored 9,000 km away; the level script now tags it, and `FGeoreferenceConverter::FindLevelGeoreference` never spawns one. (2) `CesiumSunSky` kept its default time zone (UTC−5), which put Ankara at night; the level sets UTC+3, 11:00 solar time.
+- **Threading decision**: live traces stay on the game thread. On live terrain one sight line costs about 5 µs, so the heatmap takes ~0.2 s and the placement matrix ~1.4 s; this is fast enough for button-driven tools and the what-if cache makes repeated comparisons cheap (4 ms).
 
 ## 3. Architecture
 
@@ -157,7 +161,7 @@ Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeigh
 | **M4** ✓ | Observer placement optimiser | Greedy (lazy) optimiser picks *N* posts; coverage % shown; tested against brute force on small cases |
 | **M5** ✓ | Least-visible route | A* on visibility-cost grid; route drawn on terrain with exposure profile |
 | **M6** ✓ | UI / what-if tools | Interactive placement, parameter sliders, scenario comparison |
-| **M7** | Profiling, tests, polish | Unreal Insights captures, performance table, full Automation suite, README GIF |
+| **M7** ✓ | Profiling, tests, polish | Unreal Insights captures, performance table, full Automation suite, README GIF |
 
 ## 5. Non-goals
 - No real classified data, no weapon effects, no multiplayer.
