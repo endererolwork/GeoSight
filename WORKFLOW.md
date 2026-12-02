@@ -82,8 +82,8 @@ GeoSight/
 |---|---|---|---|
 | **1** | 1 | Kurulum, proje, repo, dokümanlar, `AGeoAnchoredMarker` | M1 |
 | | 2 | Level: georeference, terrain, imagery, SunSky; marker'ı doğrula | M1 |
-| | 3 | `GeoSightCore` modülü, `IVisibilityQuery`, analitik heightfield sahtesi | M2 |
-| | 4 | `FTerrainLineTraceQuery` (Cesium tile collision), debug draw | M2 |
+| | 3 | `GeoSightCore` modülü, `ILineOfSightQuery`, analitik heightfield sahtesi | M2 |
+| | 4 | `FWorldLineOfSightQuery` (Cesium tile collision), debug draw | M2 |
 | | 5 | LOS Automation testleri, tile LOD/yüklenme sorunları | M2 |
 | **2** | 6 | AOI grid, `ISampler` (jitter), `IDetectionModel` (lojistik Pd) | M3 |
 | | 7 | `FMonteCarloVisibility`, seed'li `FRandomStream`, standart hata | M3 |
@@ -136,7 +136,7 @@ GeoSight/
 
 ### Automation testleri (M2'den itibaren)
 - Testler `GeoSightTests` modülünde, isim önekiyle: `GeoSight.Core.Visibility.*`, `GeoSight.Core.Placement.*`, `GeoSight.Core.Routing.*`.
-- Çekirdek algoritmalar sahte `IVisibilityQuery` (analitik tepe/vadi) ile test edilir; dünya veya Cesium gerekmez.
+- Çekirdek algoritmalar sahte `ILineOfSightQuery` (analitik tepe/vadi) ile test edilir; dünya veya Cesium gerekmez.
 - Editörden: *Tools → Session Frontend → Automation* → `GeoSight` filtrele → Start.
 - Komut satırından:
   ```powershell
@@ -159,7 +159,7 @@ GeoSight/
 
 - **Blueprint'te mantık yok.** Tüm davranış C++'ta; editör sadece aktör yerleştirmek ve Details panelinden veri düzenlemek için. Sınıflar varsayılan olarak `NotBlueprintable`, `BlueprintCallable` yalnızca M6 UI'si gerçekten isterse.
 - **SRP:** Her sınıf tek iş yapar (ör. `AGeoAnchoredMarker` sadece konumlandırır; görünürlük hesabı başka sınıfta).
-- **OCP / DIP:** Değişen kısımlar arayüz arkasında (`IVisibilityQuery`, `ISampler`, `IDetectionModel`, `ICoverageScorer`); algoritmalar somut sınıfa değil arayüze bağımlı, bağımlılıklar constructor'dan verilir.
+- **OCP / DIP:** Değişen kısımlar arayüz arkasında (`ILineOfSightQuery`, `ISampler`, `IDetectionModel`, `ICoverageScorer`); algoritmalar somut sınıfa değil arayüze bağımlı, bağımlılıklar constructor'dan verilir.
 - **LSP / ISP:** Arayüzler küçük ve tek amaçlı; sahte (test) implementasyonlar gerçeğinin yerine sorunsuz geçer.
 - **Değer tipleri:** Alan verisi `GeoSight::Geo::FGeodeticPosition` gibi immutable, UObject'siz sınıflarda; oluşturulurken doğrulanır.
 - Unreal isimlendirmesi: `A`/`U`/`F`/`I` önekleri, `GeoSight::` namespace'i, `Public/` (API) – `Private/` (uygulama) ayrımı.
@@ -199,5 +199,5 @@ Repo **public** olduğu için token asla commit edilmez.
 
 1. **Neden Monte Carlo?** Tek ışın ya görür ya görmez; gerçekte sensör konumu, göz yüksekliği ve DEM çözünürlüğü belirsiz. Hücre başına örnekleyip olasılık + standart hata vermek kararın ne kadar güvenilir olduğunu gösteriyor; seed'li olduğu için tekrarlanabilir ve test edilebilir.
 2. **Yerleşim optimizasyonu:** "En az bir gözcünün görme olasılığı" amaç fonksiyonu submodular; bu yüzden greedy (1 − 1/e) garantisi veriyor. Lazy evaluation ile maliyet ciddi düşüyor; küçük örneklerde brute force ile doğruladım.
-3. **Mimari:** Algoritmalar UObject'siz saf C++ çekirdekte, Unreal tarafı ince adaptörler. `IVisibilityQuery`, `ISampler`, `IDetectionModel` arayüzleri sayesinde testte analitik arazi, uygulamada Cesium terrain kullanılıyor (Dependency Inversion, Open/Closed).
+3. **Mimari:** Algoritmalar UObject'siz saf C++ çekirdekte, Unreal tarafı ince adaptörler. `ILineOfSightQuery`, `ISampler`, `IDetectionModel` arayüzleri sayesinde testte analitik arazi, uygulamada Cesium terrain kullanılıyor (Dependency Inversion, Open/Closed).
 4. **Performans ve büyük dünya:** Hücre × gözcü × örnek patlaması → `ParallelFor`, yakınsayan hücrelerde erken durma, LOS önbelleği; Insights ile ölçtüm. Cesium georeference orijinini bölgeye koyup double-precision koordinatlarla float hassasiyet sorunlarından kaçındım; tile LOD'unun sonucu etkilemesini kontrol altına aldım.

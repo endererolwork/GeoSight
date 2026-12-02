@@ -8,7 +8,7 @@
 | Terrain | Cesium for Unreal v2.17.0 (Cesium World Terrain + satellite imagery) |
 | Area | Elmadağ massif, south-east of Ankara, Türkiye |
 | Author | Ender Erol ([@endererolwork](https://github.com/endererolwork)) |
-| Status | M1 — terrain + geo-anchored marker |
+| Status | M2 done — line-of-sight service; next: M3 Monte Carlo heatmap |
 
 ---
 
@@ -23,10 +23,11 @@ The tool does not claim tactical truth. It is a transparent, reproducible model 
 
 ## 2. Features
 
-### 2.1 Line-of-sight service (M2)
-- Ray-marches from an observer eye point to a target point against the streamed Cesium terrain (physics line traces against tile collision).
-- Returns a `FLosResult` (visible / blocked, blocking point, clearance margin).
-- Observer eye height and target height are parameters (e.g. 1.8 m standing, 0.5 m prone, 2.5 m vehicle).
+### 2.1 Line-of-sight service (M2, done)
+- `FLineOfSightService` lifts observer and target by `FSightHeights` (e.g. 1.8 m standing, 0.5 m prone, 2.5 m vehicle) and asks an injected `ILineOfSightQuery` whether the segment is clear.
+- `FWorldLineOfSightQuery` answers with a physics line trace against the streamed Cesium terrain tiles; `FHeightFieldLineOfSightQuery` ray-marches an `IHeightField` (analytic terrain for tests).
+- Returns `FLineOfSightResult` (visible / blocked + first blocking point).
+- `ULineOfSightDebugComponent` draws the result in the editor and in Play: green = visible, red = eye to obstruction, grey = hidden remainder.
 
 ### 2.2 Monte Carlo visibility (M3)
 Real sensors and real maps are uncertain, so a single ray is not the answer. For each AOI cell the visibility is estimated as a **probability**:
@@ -71,35 +72,42 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 
 | Module | Type | Contents |
 |---|---|---|
-| `GeoSightCore` *(M2+)* | Runtime, no UObjects | grid, sampling, Monte Carlo estimator, optimiser, A* |
+| `GeoSightCore` | Runtime, no UObjects | geodetic types, height fields, line-of-sight service; later: sampling, Monte Carlo estimator, optimiser, A* |
 | `GeoSight` | Runtime | actors/components, Cesium adapters, heatmap rendering |
-| `GeoSightTests` *(M2+)* | Editor/Developer | Automation specs for the core |
+| `GeoSightTests` | Editor | Automation specs for the core (`GeoSight.Core.*`) |
 | `GeoSightEditor` *(M6, optional)* | Editor | tools/panels |
 
-M1 ships only the `GeoSight` module; the others are added when there is code to put in them.
+`GeoSightEditor` is added only when there is editor tooling to put in it.
 
-### 3.3 Key types (planned)
+### 3.3 Key types (built through M2, then planned)
 
 ```text
-// GeoSightCore (plain C++)
+// GeoSightCore (plain C++) - built
+FGeodeticPosition          // M1: immutable WGS84 value type
+ILineOfSightQuery          // M2: virtual FLineOfSightResult Trace(FromMeters, ToMeters) const = 0
+FLineOfSightService        // M2: applies FSightHeights, delegates to ILineOfSightQuery
+IHeightField, FGaussianHillHeightField, FHeightFieldLineOfSightQuery  // M2: analytic terrain + ray march
+
+// GeoSightCore - planned
 struct FGeoCell            { FVector2D Center; double Weight; }
-class  IVisibilityQuery    { virtual bool HasLineOfSight(const FVector& From, const FVector& To) const = 0; }
 class  ISampler            { virtual void Sample(const FGeoCell&, FRandomStream&, TArray<FVector>& Out) const = 0; }
 class  IDetectionModel     { virtual double Probability(double RangeMeters) const = 0; }
-class  FMonteCarloVisibility   // uses IVisibilityQuery + ISampler + IDetectionModel
+class  FMonteCarloVisibility   // uses ILineOfSightQuery + ISampler + IDetectionModel
 class  ICoverageScorer     { virtual double Score(const FCoverageMatrix&, TConstArrayView<int32> Chosen) const = 0; }
 class  FGreedyPlacementOptimiser // uses ICoverageScorer
 class  FAStarRouter        // uses a cost grid built from visibility
 
-// GeoSight (Unreal)
-FGeodeticPosition          // M1: immutable WGS84 value type (plain C++)
+// GeoSight (Unreal) - built
 AGeoAnchoredMarker         // M1: actor pinned by lat/lon/height via UCesiumGlobeAnchorComponent
-FTerrainLineTraceQuery     // IVisibilityQuery backed by UWorld line traces on Cesium tiles
+FWorldLineOfSightQuery     // M2: ILineOfSightQuery backed by UWorld line traces on Cesium tiles
+ULineOfSightDebugComponent // M2: green/red sight lines
+
+// GeoSight - planned
 UVisibilityHeatmapComponent
 AObserverPost, ARoutePlanner
 ```
 
-Tests inject a fake `IVisibilityQuery` (e.g. analytic heightfield) so every algorithm is verified without streaming terrain.
+Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeightField` so every algorithm is verified without streaming terrain.
 
 ### 3.4 Coordinates
 - All user-facing positions are **WGS84 latitude/longitude + ellipsoidal height**.
@@ -111,7 +119,7 @@ Tests inject a fake `IVisibilityQuery` (e.g. analytic heightfield) so every algo
 | # | Goal | Done when |
 |---|---|---|
 | **M1** | Cesium terrain + geo-anchored marker | Level shows Cesium World Terrain + imagery around Elmadağ; `AGeoAnchoredMarker` cube appears at the given lat/lon/height on Play |
-| **M2** | Line-of-sight service | `IVisibilityQuery` + terrain trace implementation; debug draw of rays; Automation tests with an analytic heightfield |
+| **M2** ✓ | Line-of-sight service | `ILineOfSightQuery` + terrain trace implementation; debug draw of rays; Automation tests with an analytic heightfield |
 | **M3** | Monte Carlo visibility heatmap | Per-cell probability with sensor noise + terrain sampling; overlay on terrain; seedable, converges with sample count |
 | **M4** | Observer placement optimiser | Greedy (lazy) optimiser picks *N* posts; coverage % shown; tested against brute force on small cases |
 | **M5** | Least-visible route | A* on visibility-cost grid; route drawn on terrain with exposure profile |

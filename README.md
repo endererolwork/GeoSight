@@ -17,8 +17,8 @@ Design: [GDD.md](GDD.md) · Workflow (Turkish): [WORKFLOW.md](WORKFLOW.md)
 ## Status
 | Milestone | State |
 |---|---|
-| M1 Cesium terrain + geo-anchored marker | in progress |
-| M2 Line-of-sight service | planned |
+| M1 Cesium terrain + geo-anchored marker | done |
+| M2 Line-of-sight service | done (12/12 Automation tests passing) |
 | M3 Monte Carlo visibility heatmap | planned |
 | M4 Observer placement optimiser | planned |
 | M5 Least-visible route (A*) | planned |
