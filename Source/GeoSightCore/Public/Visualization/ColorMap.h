@@ -27,6 +27,18 @@ namespace GeoSight::Visualization
 		virtual FColor Map(double Value) const override;
 	};
 
+	/**
+	 * Diverging blue - white - red map for differences (scenario B minus A).
+	 * 0 = blue, 0.5 = neutral, 1 = red; FromDifference maps [-1, 1] onto it.
+	 */
+	class GEOSIGHTCORE_API FDivergingColorMap final : public IColorMap
+	{
+	public:
+		virtual FColor Map(double Value) const override;
+
+		static double FromDifference(double Difference);
+	};
+
 	/** One colour for every value, e.g. for a reference line next to a coloured one. */
 	class FConstantColorMap final : public IColorMap
 	{

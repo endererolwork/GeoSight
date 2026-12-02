@@ -19,21 +19,48 @@ namespace GeoSight::Visualization
 			FColor(110, 206, 88),
 			FColor(253, 231, 37),
 		};
-		constexpr int32 StopCount = UE_ARRAY_COUNT(ViridisStops);
+
+		// ColorBrewer RdBu (reversed): blue = less, near-white = no change, red = more.
+		const FColor DivergingStops[] =
+		{
+			FColor(33, 102, 172),
+			FColor(103, 169, 207),
+			FColor(247, 247, 247),
+			FColor(239, 138, 98),
+			FColor(178, 24, 43),
+		};
+
+		/** Piecewise-linear interpolation through evenly spaced stops; Value is clamped to [0, 1]. */
+		FColor InterpolateStops(TConstArrayView<FColor> Stops, double Value)
+		{
+			const int32 StopCount = Stops.Num();
+			const double Scaled = FMath::Clamp(Value, 0.0, 1.0) * (StopCount - 1);
+			const int32 Lower = FMath::Min(FMath::FloorToInt32(Scaled), StopCount - 2);
+			const float Alpha = static_cast<float>(Scaled - Lower);
+
+			const FColor& A = Stops[Lower];
+			const FColor& B = Stops[Lower + 1];
+			return FColor(
+				static_cast<uint8>(FMath::RoundToInt32(FMath::Lerp(static_cast<float>(A.R), static_cast<float>(B.R), Alpha))),
+				static_cast<uint8>(FMath::RoundToInt32(FMath::Lerp(static_cast<float>(A.G), static_cast<float>(B.G), Alpha))),
+				static_cast<uint8>(FMath::RoundToInt32(FMath::Lerp(static_cast<float>(A.B), static_cast<float>(B.B), Alpha))),
+				255);
+		}
 	}
 
 	FColor FViridisColorMap::Map(double Value) const
 	{
-		const double Scaled = FMath::Clamp(Value, 0.0, 1.0) * (StopCount - 1);
-		const int32 Lower = FMath::Min(FMath::FloorToInt32(Scaled), StopCount - 2);
-		const float Alpha = static_cast<float>(Scaled - Lower);
+		return InterpolateStops(ViridisStops, Value);
+	}
 
-		const FColor& A = ViridisStops[Lower];
-		const FColor& B = ViridisStops[Lower + 1];
-		return FColor(
-			static_cast<uint8>(FMath::RoundToInt32(FMath::Lerp(static_cast<float>(A.R), static_cast<float>(B.R), Alpha))),
-			static_cast<uint8>(FMath::RoundToInt32(FMath::Lerp(static_cast<float>(A.G), static_cast<float>(B.G), Alpha))),
-			static_cast<uint8>(FMath::RoundToInt32(FMath::Lerp(static_cast<float>(A.B), static_cast<float>(B.B), Alpha))),
-			255);
+	FColor FDivergingColorMap::Map(double Value) const
+	{
+		return InterpolateStops(DivergingStops, Value);
+	}
+
+	double FDivergingColorMap::FromDifference(double Difference)
+	{
+		return 0.5 + 0.5 * FMath::Clamp(Difference, -1.0, 1.0);
 	}
 }
+
