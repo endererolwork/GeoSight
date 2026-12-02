@@ -19,18 +19,20 @@ Design: [GDD.md](GDD.md) · Workflow (Turkish): [WORKFLOW.md](WORKFLOW.md)
 |---|---|
 | M1 Cesium terrain + geo-anchored marker | done |
 | M2 Line-of-sight service | done (12/12 Automation tests passing) |
-| M3 Monte Carlo visibility heatmap | planned |
+| M3 Monte Carlo visibility heatmap | done (11 new Automation tests passing, 23 in total) |
 | M4 Observer placement optimiser | planned |
 | M5 Least-visible route (A*) | planned |
 | M6 UI / what-if tools | planned |
 | M7 Profiling, tests, polish | planned |
 
 ## Performance
-*(Filled in at M7 from Unreal Insights captures. Hardware: TBD.)*
+*(Full table at M7 from Unreal Insights captures. Hardware: TBD.)*
+
+The heatmap reports its own wall-clock time (`LastComputeMilliseconds` in the Details panel and the log); traces run on the game thread by default (see GDD §2.2).
 
 | Scenario | Cells | Observers | Samples/cell | Time | Notes |
 |---|---|---|---|---|---|
-| Heatmap, 1 observer | – | 1 | – | – ms | |
+| Heatmap, 1 observer | 48×48 = 2,304 | 1 | 16 | – ms | ≈ 36,900 LOS traces + height traces, game thread |
 | Heatmap, 5 observers | – | 5 | – | – ms | |
 | Placement, N=5 of 200 candidates | – | – | – | – ms | |
 | A* route, 512×512 grid | – | – | – | – ms | |
