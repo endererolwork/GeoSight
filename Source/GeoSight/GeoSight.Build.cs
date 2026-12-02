@@ -17,5 +17,13 @@ public class GeoSight : ModuleRules
 			"GeoSightCore",
 			"ProceduralMeshComponent"
 		});
+
+		// Play-mode what-if panel (Slate, no UMG/Blueprint) and its key bindings.
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"InputCore",
+			"Slate",
+			"SlateCore"
+		});
 	}
 }
