@@ -1,0 +1,69 @@
+#!/bin/sh
+#
+# GeoSight pre-commit hook: refuses commits that would publish a Cesium ion token.
+#
+# Install once per clone:   git config core.hooksPath Tools/hooks
+#
+# Checks every staged (added/copied/modified/renamed) file for:
+#   1. JWT-shaped strings (Cesium ion tokens are JWTs: eyJ....eyJ....sig)
+#   2. A DefaultIonAccessToken setting that carries a value
+#   3. Paths where Cesium for Unreal stores the token (CesiumIonServer assets)
+# Git LFS files are staged as pointers, so for those the working-tree file is scanned.
+
+JWT_PATTERN='eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}'
+INI_PATTERN='DefaultIonAccessToken[[:space:]]*=[[:space:]]*"?[A-Za-z0-9_.-]{4,}'
+BLOCKED_PATH_PATTERN='^Content/CesiumSettings/CesiumIonServers/'
+
+failed=0
+
+report() {
+	echo "pre-commit: BLOCKED $1" >&2
+	failed=1
+}
+
+staged_files=$(git diff --cached --name-only --diff-filter=ACMR)
+
+# Read line by line so paths with spaces survive.
+while IFS= read -r file; do
+	[ -z "$file" ] && continue
+
+	if echo "$file" | grep -qE "$BLOCKED_PATH_PATTERN"; then
+		report "'$file' is a Cesium ion server asset (stores the access token)."
+		continue
+	fi
+
+	content=$(git show ":$file" 2>/dev/null | head -c 200)
+	case "$content" in
+		"version https://git-lfs"*)
+			# LFS pointer: scan the real file on disk instead.
+			[ -f "$file" ] || continue
+			if grep -aqE "$JWT_PATTERN" "$file"; then
+				report "'$file' (LFS) contains a JWT-like Cesium ion token."
+			fi
+			;;
+		*)
+			if git show ":$file" | grep -aqE "$JWT_PATTERN"; then
+				report "'$file' contains a JWT-like Cesium ion token."
+			fi
+			if git show ":$file" | grep -aqE "$INI_PATTERN"; then
+				report "'$file' sets DefaultIonAccessToken to a value."
+			fi
+			;;
+	esac
+done <<EOF
+$staged_files
+EOF
+
+if [ "$failed" -ne 0 ]; then
+	cat >&2 <<'MSG'
+
+Commit rejected: a Cesium ion access token would be published.
+  - Remove the token from the file (or unstage it: git restore --staged <file>).
+  - Keep the token only in the git-ignored Content/CesiumSettings/CesiumIonServers/ asset.
+  - If a token was ever pushed, revoke it at https://ion.cesium.com/tokens.
+Do not bypass this check with --no-verify.
+MSG
+	exit 1
+fi
+
+exit 0
