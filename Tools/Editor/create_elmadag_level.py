@@ -5,6 +5,7 @@ Creates the M1 level /Game/Maps/L_Elmadag:
   - CesiumSunSky + an unbound PostProcessVolume clamping exposure to daylight
   - AGeoAnchoredMarker (25 m, emissive red) at its default Elmadag position
   - PlayerStart 150 m west / 50 m above the marker, looking at it
+  - VisibilityHeatmap (M3) centred on the marker, using it as the observer
 
 Run inside the editor: File -> Execute Python Script... -> this file.
 The tileset uses the project's default ion token (stored in the git-ignored
@@ -31,8 +32,10 @@ PLAYER_START_OFFSET_CM = unreal.Vector(-15000.0, 0.0, -5000.0)
 PLAYER_START_ROTATION = unreal.Rotator(roll=0.0, pitch=-18.4, yaw=0.0)  # atan(50 / 150) ~ 18.4 deg down
 
 MARKER_SIZE_M = 25.0
-MARKER_MATERIAL_DIR = "/Game/GeoSight/Materials"
+MATERIAL_DIR = "/Game/GeoSight/Materials"
 MARKER_MATERIAL_NAME = "M_MarkerEmissive"
+HEATMAP_MATERIAL_NAME = "M_HeatmapVertexColor"
+HEATMAP_OPACITY = 0.65
 # Unlit emissive red. Exposure is clamped to daylight (EV100 12-16), so the
 # emissive value must be in daylight luminance range (thousands of nits) to stand out.
 MARKER_EMISSIVE = unreal.LinearColor(8000.0, 300.0, 100.0, 1.0)
@@ -98,32 +101,58 @@ def add_exposure_volume(actor_subsystem):
     volume.set_editor_property("settings", settings)
 
 
-def get_or_create_marker_material():
-    """Unlit material whose emissive colour is MARKER_EMISSIVE (rebuilt on every run)."""
-    path = MARKER_MATERIAL_DIR + "/" + MARKER_MATERIAL_NAME
+def rebuild_material(name, build_graph):
+    """Loads or creates MATERIAL_DIR/name, replaces its graph via build_graph(material), saves it."""
+    path = MATERIAL_DIR + "/" + name
     if unreal.EditorAssetLibrary.does_asset_exist(path):
         material = unreal.EditorAssetLibrary.load_asset(path)
         unreal.MaterialEditingLibrary.delete_all_material_expressions(material)
     else:
         material = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
-            MARKER_MATERIAL_NAME, MARKER_MATERIAL_DIR, unreal.Material, unreal.MaterialFactoryNew())
+            name, MATERIAL_DIR, unreal.Material, unreal.MaterialFactoryNew())
 
-    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
-    colour = unreal.MaterialEditingLibrary.create_material_expression(
-        material, unreal.MaterialExpressionConstant3Vector, -300, 0)
-    colour.set_editor_property("constant", MARKER_EMISSIVE)
-    unreal.MaterialEditingLibrary.connect_material_property(colour, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    build_graph(material)
     unreal.MaterialEditingLibrary.recompile_material(material)
     unreal.EditorAssetLibrary.save_asset(path)
     return material
 
 
+def build_marker_graph(material):
+    """Unlit, emissive MARKER_EMISSIVE."""
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    colour = unreal.MaterialEditingLibrary.create_material_expression(
+        material, unreal.MaterialExpressionConstant3Vector, -300, 0)
+    colour.set_editor_property("constant", MARKER_EMISSIVE)
+    unreal.MaterialEditingLibrary.connect_material_property(colour, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+
+def build_heatmap_graph(material):
+    """Lit, two-sided, translucent; base colour = vertex colour written by AVisibilityHeatmap."""
+    material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    material.set_editor_property("two_sided", True)
+    material.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE)
+    vertex_colour = unreal.MaterialEditingLibrary.create_material_expression(
+        material, unreal.MaterialExpressionVertexColor, -300, 0)
+    unreal.MaterialEditingLibrary.connect_material_property(vertex_colour, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    opacity = unreal.MaterialEditingLibrary.create_material_expression(
+        material, unreal.MaterialExpressionConstant, -300, 200)
+    opacity.set_editor_property("r", HEATMAP_OPACITY)
+    unreal.MaterialEditingLibrary.connect_material_property(opacity, "", unreal.MaterialProperty.MP_OPACITY)
+
 def spawn_marker(actor_subsystem):
     marker = spawn(actor_subsystem, unreal.GeoAnchoredMarker, "GeoAnchoredMarker_Elmadag")
     marker.set_editor_property("marker_size_meters", MARKER_SIZE_M)
     mesh = marker.get_component_by_class(unreal.StaticMeshComponent)
-    mesh.set_material(0, get_or_create_marker_material())
+    mesh.set_material(0, rebuild_material(MARKER_MATERIAL_NAME, build_marker_graph))
     return marker
+
+
+def spawn_heatmap(actor_subsystem, observer):
+    """Visibility heatmap centred under the marker; press "Compute Heatmap" once the terrain is loaded."""
+    heatmap = spawn(actor_subsystem, unreal.VisibilityHeatmap, "VisibilityHeatmap_Elmadag")
+    heatmap.set_editor_property("observer", observer)
+    heatmap.set_editor_property("heatmap_material", rebuild_material(HEATMAP_MATERIAL_NAME, build_heatmap_graph))
+    return heatmap
 
 
 def main():
@@ -149,13 +178,14 @@ def main():
 
     spawn(actor_subsystem, unreal.CesiumSunSky, "CesiumSunSky")
     add_exposure_volume(actor_subsystem)
-    spawn_marker(actor_subsystem)
+    marker = spawn_marker(actor_subsystem)
+    spawn_heatmap(actor_subsystem, marker)
     spawn(actor_subsystem, unreal.PlayerStart, "PlayerStart", PLAYER_START_OFFSET_CM, PLAYER_START_ROTATION)
 
     if not level_subsystem.save_current_level():
         raise RuntimeError("Could not save " + MAP_PATH)
 
-    log("Created " + MAP_PATH + ". Press Play to fly (WASD + mouse) toward the cube in the east.")
+    log("Created " + MAP_PATH + ". Select VisibilityHeatmap_Elmadag and press Compute Heatmap once the terrain has loaded.")
 
 
 main()
