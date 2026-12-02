@@ -1,0 +1,172 @@
+// Copyright (c) 2026 Ender Erol. MIT License.
+
+#include "Placement/ObserverPlacementPlanner.h"
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GeoSight.h"
+#include "Grid/AreaGrid.h"
+#include "HAL/PlatformTime.h"
+#include "Placement/AnnealingPlacementStrategy.h"
+#include "Placement/CoverageMatrixBuilder.h"
+#include "Placement/CoverageObjective.h"
+#include "Placement/GreedyPlacementStrategy.h"
+#include "Placement/HilltopSiteGenerator.h"
+#include "ProceduralMeshComponent.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Visibility/WorldVisibilityModel.h"
+#include "Visualization/ColorMap.h"
+#include "Visualization/HeatmapMeshBuilder.h"
+#include "Visualization/HeatmapRenderer.h"
+
+using namespace GeoSight;
+
+namespace
+{
+	constexpr double CentimetersPerMeter = 100.0;
+	constexpr double MarkerDiameterMeters = 8.0;
+	constexpr double CandidateMarkerHeightMeters = 10.0;
+
+	/** The engine cylinder is 1 m wide and 1 m tall with its pivot at the centre. */
+	FTransform MarkerTransform(const FVector& GroundMeters, double HeightMeters)
+	{
+		const FVector Location = (GroundMeters + FVector(0.0, 0.0, HeightMeters * 0.5)) * CentimetersPerMeter;
+		return FTransform(FQuat::Identity, Location, FVector(MarkerDiameterMeters, MarkerDiameterMeters, HeightMeters));
+	}
+
+	UInstancedStaticMeshComponent* CreateMarkers(AActor& Owner, const TCHAR* Name, UStaticMesh* Mesh)
+	{
+		UInstancedStaticMeshComponent* Markers = Owner.CreateDefaultSubobject<UInstancedStaticMeshComponent>(Name);
+		Markers->SetStaticMesh(Mesh);
+		Markers->SetCollisionEnabled(ECollisionEnabled::NoCollision); // Must never block the traces.
+		Markers->SetCastShadow(false);
+		return Markers;
+	}
+
+	FVector OnGround(const Terrain::IHeightField& HeightField, const FVector2D& SiteMeters)
+	{
+		return FVector(SiteMeters.X, SiteMeters.Y, HeightField.HeightAt(SiteMeters.X, SiteMeters.Y));
+	}
+}
+
+AObserverPlacementPlanner::AObserverPlacementPlanner()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	Model.SamplesPerCell = 8;  // cost is candidates x cells x samples
+
+	CoverageMesh = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("CoverageMesh"));
+	CoverageMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	CoverageMesh->SetCastShadow(false);
+	RootComponent = CoverageMesh;
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	ChosenSiteMarkers = CreateMarkers(*this, TEXT("ChosenSiteMarkers"), Cylinder.Object);
+	ChosenSiteMarkers->SetupAttachment(RootComponent);
+	CandidateSiteMarkers = CreateMarkers(*this, TEXT("CandidateSiteMarkers"), Cylinder.Object);
+	CandidateSiteMarkers->SetupAttachment(RootComponent);
+}
+
+void AObserverPlacementPlanner::OptimiseObservers()
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const Visibility::FWorldVisibilityModel VisibilityModel(*World, Model, {this});
+	const Terrain::IHeightField& HeightField = VisibilityModel.GetHeightField();
+
+	const FVector CenterMeters = GetActorLocation() / CentimetersPerMeter;
+	const Grid::FAreaGrid AreaGrid = Grid::FAreaGrid::Centered(FVector2D(CenterMeters), CellSizeMeters, CellsX, CellsY);
+
+	// 1. Candidates on high ground.
+	const Placement::FHilltopSiteGenerator Generator(Placement::FHilltopSiteGenerator::FSettings{MaxCandidateSites, MinSiteSeparationMeters});
+	const TArray<FVector2D> Sites = Generator.Generate(AreaGrid, HeightField);
+
+	// 2. Coverage matrix: the expensive part (candidates x cells x samples traces).
+	const double MatrixStart = FPlatformTime::Seconds();
+	const Placement::FCoverageMatrix Matrix =
+		Placement::FCoverageMatrixBuilder::Build(VisibilityModel.GetEstimator(), AreaGrid, Sites, VisibilityModel.GetSettings());
+	LastCoverageMatrixMilliseconds = (FPlatformTime::Seconds() - MatrixStart) * 1000.0;
+
+	// 3. Strategy: greedy, optionally refined by annealing (decorator over greedy).
+	const double OptimiseStart = FPlatformTime::Seconds();
+	const Placement::FCoverageObjective Objective(Matrix);
+	const Placement::FGreedyPlacementStrategy Greedy;
+	const Placement::FAnnealingPlacementStrategy Annealing(Greedy,
+		Placement::FAnnealingPlacementStrategy::FSettings{AnnealingIterations, 0.02, 1e-3, Model.Seed});
+	const Placement::IObserverPlacementStrategy& Strategy = bRefineWithAnnealing
+		? static_cast<const Placement::IObserverPlacementStrategy&>(Annealing)
+		: static_cast<const Placement::IObserverPlacementStrategy&>(Greedy);
+
+	const Placement::FPlacementResult Result = Strategy.Place(Objective, ObserverCount);
+	LastOptimiseMilliseconds = (FPlatformTime::Seconds() - OptimiseStart) * 1000.0;
+	LastCoveragePercent = Result.CoverageFraction * 100.0;
+	LastGreedyCoveragePercent = bRefineWithAnnealing
+		? Greedy.Place(Objective, ObserverCount).CoverageFraction * 100.0
+		: LastCoveragePercent;
+	LastCandidateCount = Sites.Num();
+
+	// Display: combined coverage overlay.
+	TArray<Visibility::FCellVisibility> Combined;
+	for (const double Probability : Objective.CombinedProbability(Result.Sites))
+	{
+		Combined.Add(Visibility::FCellVisibility{Probability, 0.0});
+	}
+	const Visualization::FViridisColorMap ColorMap;
+	Visualization::FHeatmapRenderer::Apply(*CoverageMesh,
+		Visualization::FHeatmapMeshBuilder::Build(AreaGrid, HeightField, Combined, ColorMap, HoverMeters),
+		HeatmapMaterial);
+
+	// Display: tall markers on chosen sites, short ones on the other candidates.
+	ChosenSiteMarkers->ClearInstances();
+	CandidateSiteMarkers->ClearInstances();
+	LastChosenSites.Reset();
+	for (int32 Site = 0; Site < Sites.Num(); ++Site)
+	{
+		if (!Result.Sites.Contains(Site))
+		{
+			CandidateSiteMarkers->AddInstance(MarkerTransform(OnGround(HeightField, Sites[Site]), CandidateMarkerHeightMeters), /*bWorldSpace*/ true);
+		}
+	}
+	for (const int32 Site : Result.Sites)
+	{
+		const FVector Ground = OnGround(HeightField, Sites[Site]);
+		ChosenSiteMarkers->AddInstance(MarkerTransform(Ground, ChosenMarkerHeightMeters), /*bWorldSpace*/ true);
+		LastChosenSites.Add(Ground * CentimetersPerMeter);
+	}
+	if (ChosenSiteMaterial)
+	{
+		ChosenSiteMarkers->SetMaterial(0, ChosenSiteMaterial);
+	}
+
+	LastTerrainMisses = VisibilityModel.GetHeightField().GetMissCount();
+
+	UE_LOG(LogGeoSight, Log,
+		TEXT("%s: %d of %d candidates -> coverage %.1f %% (greedy %.1f %%); matrix %d cells x %d samples in %.0f ms, optimise %.1f ms, %d evaluations, terrain misses %d"),
+		*GetName(), Result.Sites.Num(), Sites.Num(), LastCoveragePercent, LastGreedyCoveragePercent,
+		AreaGrid.Num(), Model.SamplesPerCell, LastCoverageMatrixMilliseconds, LastOptimiseMilliseconds, Result.GainEvaluations, LastTerrainMisses);
+
+	if (LastTerrainMisses > 0)
+	{
+		UE_LOG(LogGeoSight, Warning,
+			TEXT("%s: %d height traces found no terrain. Let the Cesium tiles load (move the camera over the area) and optimise again."),
+			*GetName(), LastTerrainMisses);
+	}
+}
+
+void AObserverPlacementPlanner::ClearPlan()
+{
+	CoverageMesh->ClearAllMeshSections();
+	ChosenSiteMarkers->ClearInstances();
+	CandidateSiteMarkers->ClearInstances();
+	LastChosenSites.Reset();
+	LastCoveragePercent = 0.0;
+	LastGreedyCoveragePercent = 0.0;
+	LastCandidateCount = 0;
+	LastCoverageMatrixMilliseconds = 0.0;
+	LastOptimiseMilliseconds = 0.0;
+	LastTerrainMisses = 0;
+}
