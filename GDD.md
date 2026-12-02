@@ -8,7 +8,7 @@
 | Terrain | Cesium for Unreal v2.17.0 (Cesium World Terrain + satellite imagery) |
 | Area | Elmadağ massif, south-east of Ankara, Türkiye |
 | Author | Ender Erol ([@endererolwork](https://github.com/endererolwork)) |
-| Status | M4 done — observer placement optimiser; next: M5 least-visible route |
+| Status | M5 done — least-visible route; next: M6 UI / what-if tools |
 
 ---
 
@@ -55,10 +55,12 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 - **Editor**: `AObserverPlacementPlanner` with **Optimise Observers** / **Clear Plan** buttons. It puts tall markers on the chosen sites and short ones on the other candidates, and drapes the combined coverage with the Viridis colour map. Read-only results show coverage %, the greedy coverage before annealing, and the time of the matrix and of the optimisation.
 - AOI weights are supported by the objective; editing them in the editor comes with the UI in M6.
 
-### 2.5 Least-visible route (M5)
-- Grid over the AOI; each cell cost = `distance · (1 + α · P(seen)) + slope penalty`.
-- A* with an admissible heuristic (straight-line distance × minimum cost factor).
-- Outputs the path, total exposure and a per-segment exposure profile.
+### 2.5 Least-visible route (M5, done)
+- **Exposure field**: `FExposureField` gives the probability that at least one observer sees each cell. It reuses the M4 coverage matrix and objective with every observer chosen.
+- **Cost model**: `IRouteCostModel`. `FExposureRouteCostModel` uses `cost = d · (1 + α · E + β · |slope|)`, where *d* is horizontal step length, *E* is the mean exposure of the two cells, and steps steeper than a maximum slope are impassable. With α = β = 0 the cost is plain distance.
+- **Search**: `FGridRouteGraph` exposes the grid as an `ISearchGraph` with 8 neighbours. Its heuristic is octile distance × the cost model's minimum cost per metre, which is admissible and consistent. `FAStarPathfinder` (an `IPathfinder`) uses a binary heap with lazy deletion and deterministic tie-breaks; with a zero heuristic it is Dijkstra, which the tests use as the optimality reference.
+- **Evaluation**: `FRouteEvaluator` reports length, *exposed metres* (∫ exposure ds, the expected distance walked in sight), max and mean exposure, plus a per-point profile. `FLeastVisibleRoutePlanner` maps start and goal to cells, runs the search and evaluates the result.
+- **Editor**: `ARoutePlanner` takes start and goal as longitude/latitude (through `ACesiumGeoreference`) and a list of observer actors. **Plan Route** draws the route as a ribbon coloured by exposure (`FRouteRibbonBuilder`), the shortest path as a thin white reference ribbon, and the exposure field underneath. Read-only results compare exposed metres and length of both routes.
 
 ### 2.6 UI / what-if tools (M6)
 - Place, drag, delete observers on the terrain; re-run incrementally.
@@ -81,7 +83,7 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 
 | Module | Type | Contents |
 |---|---|---|
-| `GeoSightCore` | Runtime, no UObjects | geodetic types, height fields, line-of-sight service, area grid, sampling, detection models, Monte Carlo estimator, colour map + heatmap mesh, candidate sites, coverage objective, placement strategies; later: A* |
+| `GeoSightCore` | Runtime, no UObjects | geodetic types, height fields, line-of-sight service, area grid, sampling, detection models, Monte Carlo estimator, colour map + heatmap mesh, candidate sites, coverage objective, placement strategies; least-visible route (exposure field, cost model, A*, route evaluation) |
 | `GeoSight` | Runtime | actors/components, Cesium adapters, heatmap rendering |
 | `GeoSightTests` | Editor | Automation specs for the core (`GeoSight.Core.*`) |
 | `GeoSightEditor` *(M6, optional)* | Editor | tools/panels |
@@ -108,8 +110,12 @@ FCoverageObjective                                 // M4: weighted probabilistic
 IObserverPlacementStrategy                         // M4: Place(Objective, Count) -> FPlacementResult
 FGreedyPlacementStrategy, FAnnealingPlacementStrategy, FExhaustivePlacementStrategy  // M4
 
-// GeoSightCore - planned
-class  FAStarRouter        // uses a cost grid built from visibility
+FExposureField                                     // M5: P(seen by any observer) per cell
+IRouteCostModel, FExposureRouteCostModel           // M5: distance x (1 + a*exposure + b*slope), max slope
+ISearchGraph, IPathfinder, FAStarPathfinder        // M5: generic A*, deterministic, Dijkstra with h = 0
+FGridRouteGraph                                    // M5: 8-neighbour grid graph, octile heuristic
+FRouteEvaluator, FLeastVisibleRoutePlanner         // M5: length, exposed metres, profile
+FRouteRibbonBuilder, FConstantColorMap             // M5: route ribbon mesh
 
 // GeoSight (Unreal) - built
 AGeoAnchoredMarker         // M1: actor pinned by lat/lon/height via UCesiumGlobeAnchorComponent
@@ -122,8 +128,7 @@ FWorldVisibilityModel      // M4: composition root: world adapters + core strate
 FHeatmapRenderer           // M4: core FHeatmapMesh -> UProceduralMeshComponent
 AObserverPlacementPlanner  // M4: Optimise Observers button, site markers, coverage overlay
 
-// GeoSight - planned
-ARoutePlanner
+ARoutePlanner              // M5: Plan Route button, lon/lat start/goal, route + shortest-path ribbons
 ```
 
 Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeightField` so every algorithm is verified without streaming terrain.
@@ -141,7 +146,7 @@ Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeigh
 | **M2** ✓ | Line-of-sight service | `ILineOfSightQuery` + terrain trace implementation; debug draw of rays; Automation tests with an analytic heightfield |
 | **M3** ✓ | Monte Carlo visibility heatmap | Per-cell probability with sensor noise + terrain sampling; overlay on terrain; seedable, converges with sample count |
 | **M4** ✓ | Observer placement optimiser | Greedy (lazy) optimiser picks *N* posts; coverage % shown; tested against brute force on small cases |
-| **M5** | Least-visible route | A* on visibility-cost grid; route drawn on terrain with exposure profile |
+| **M5** ✓ | Least-visible route | A* on visibility-cost grid; route drawn on terrain with exposure profile |
 | **M6** | UI / what-if tools | Interactive placement, parameter sliders, scenario comparison |
 | **M7** | Profiling, tests, polish | Unreal Insights captures, performance table, full Automation suite, README GIF |
 
