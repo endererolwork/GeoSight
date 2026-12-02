@@ -2,8 +2,8 @@
 
 #include "Routing/RoutePlanner.h"
 
-#include "CesiumGeoreference.h"
 #include "Engine/World.h"
+#include "Geo/GeoreferenceConverter.h"
 #include "GeoSight.h"
 #include "Grid/AreaGrid.h"
 #include "HAL/PlatformTime.h"
@@ -62,20 +62,15 @@ ARoutePlanner::ARoutePlanner()
 void ARoutePlanner::PlanRoute()
 {
 	const UWorld* World = GetWorld();
-	ACesiumGeoreference* Georeference = ACesiumGeoreference::GetDefaultGeoreference(this);
-	if (!World || !Georeference)
+	const TOptional<Geo::FGeoreferenceConverter> Converter = Geo::FGeoreferenceConverter::ForWorldOf(*this);
+	if (!World || !Converter)
 	{
 		UE_LOG(LogGeoSight, Warning, TEXT("%s: the level needs a CesiumGeoreference."), *GetName());
 		return;
 	}
 
-	auto ToMeters = [&](const FVector2D& LongitudeLatitude)
-	{
-		const FVector Unreal = Georeference->TransformLongitudeLatitudeHeightPositionToUnreal(FVector(LongitudeLatitude, 0.0));
-		return FVector2D(Unreal) / CentimetersPerMeter;
-	};
-	const FVector2D StartMeters = ToMeters(StartLongitudeLatitude);
-	const FVector2D GoalMeters = ToMeters(GoalLongitudeLatitude);
+	const FVector2D StartMeters = Converter->ToWorldMeters(StartLongitudeLatitude);
+	const FVector2D GoalMeters = Converter->ToWorldMeters(GoalLongitudeLatitude);
 	const Grid::FAreaGrid AreaGrid = MakeRouteGrid(StartMeters, GoalMeters, MarginMeters, CellSizeMeters, MaxCellsPerAxis);
 	LastGridCells = FIntPoint(AreaGrid.GetCellsX(), AreaGrid.GetCellsY());
 

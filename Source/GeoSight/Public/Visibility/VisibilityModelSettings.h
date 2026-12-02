@@ -15,13 +15,13 @@ struct GEOSIGHT_API FVisibilityModelSettings
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Heights", meta = (ClampMin = "0.0", Units = "Meters"))
+	UPROPERTY(EditAnywhere, Category = "Heights", meta = (ClampMin = "0.0", UIMax = "20.0", Units = "Meters"))
 	double ObserverEyeHeightMeters = 1.8;
 
-	UPROPERTY(EditAnywhere, Category = "Heights", meta = (ClampMin = "0.0", Units = "Meters"))
+	UPROPERTY(EditAnywhere, Category = "Heights", meta = (ClampMin = "0.0", UIMax = "5.0", Units = "Meters"))
 	double TargetHeightMeters = 1.0;
 
-	UPROPERTY(EditAnywhere, Category = "Monte Carlo", meta = (ClampMin = "1", ClampMax = "1024"))
+	UPROPERTY(EditAnywhere, Category = "Monte Carlo", meta = (ClampMin = "1", ClampMax = "1024", UIMax = "64"))
 	int32 SamplesPerCell = 16;
 
 	/** Same seed and settings give exactly the same result. */
@@ -29,18 +29,18 @@ struct GEOSIGHT_API FVisibilityModelSettings
 	int32 Seed = 1;
 
 	/** Horizontal observer position error, 1 sigma per axis (e.g. GPS). */
-	UPROPERTY(EditAnywhere, Category = "Monte Carlo", meta = (ClampMin = "0.0", Units = "Meters"))
+	UPROPERTY(EditAnywhere, Category = "Monte Carlo", meta = (ClampMin = "0.0", UIMax = "50.0", Units = "Meters"))
 	double ObserverPositionSigmaMeters = 5.0;
 
-	UPROPERTY(EditAnywhere, Category = "Monte Carlo", meta = (ClampMin = "0.0", Units = "Meters"))
+	UPROPERTY(EditAnywhere, Category = "Monte Carlo", meta = (ClampMin = "0.0", UIMax = "2.0", Units = "Meters"))
 	double EyeHeightSigmaMeters = 0.2;
 
 	/** Range at which a target in clear line of sight is detected with 50 % probability. */
-	UPROPERTY(EditAnywhere, Category = "Detection", meta = (ClampMin = "1.0", Units = "Meters"))
+	UPROPERTY(EditAnywhere, Category = "Detection", meta = (ClampMin = "1.0", UIMin = "100.0", UIMax = "5000.0", Units = "Meters"))
 	double DetectionHalfRangeMeters = 1500.0;
 
 	/** Width of the detection fall-off around the 50 % range. */
-	UPROPERTY(EditAnywhere, Category = "Detection", meta = (ClampMin = "1.0", Units = "Meters"))
+	UPROPERTY(EditAnywhere, Category = "Detection", meta = (ClampMin = "1.0", UIMax = "1000.0", Units = "Meters"))
 	double DetectionFalloffMeters = 250.0;
 
 	/**
