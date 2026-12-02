@@ -4,7 +4,7 @@ Creates the M1 level /Game/Maps/L_Elmadag:
   - Cesium World Terrain (ion asset 1) + Bing Maps Aerial imagery (ion asset 2)
   - CesiumSunSky + an unbound PostProcessVolume clamping exposure to daylight
   - AGeoAnchoredMarker at its default Elmadag position
-  - PlayerStart 1.5 km west of the marker, looking east
+  - PlayerStart 300 m west of the marker, looking at it
 
 Run inside the editor: File -> Execute Python Script... -> this file.
 The tileset uses the project's default ion token (stored in the git-ignored
@@ -25,8 +25,10 @@ BING_AERIAL_ASSET_ID = 2          # Bing Maps Aerial
 DAYLIGHT_MIN_EV100 = 12.0         # auto-exposure clamp for a physically based sun
 DAYLIGHT_MAX_EV100 = 16.0
 
-PLAYER_START_OFFSET_CM = unreal.Vector(-150000.0, 0.0, 30000.0)  # 1.5 km west, 300 m up
-PLAYER_START_ROTATION = unreal.Rotator(roll=0.0, pitch=-15.0, yaw=0.0)  # looking east, slightly down
+# The marker sits 100 m below the origin (1900 m vs 2000 m ellipsoidal), i.e. at Z = -10000 cm.
+# Start 300 m west of it at origin height (100 m above it) and look straight at it.
+PLAYER_START_OFFSET_CM = unreal.Vector(-30000.0, 0.0, 0.0)
+PLAYER_START_ROTATION = unreal.Rotator(roll=0.0, pitch=-18.0, yaw=0.0)  # atan(100 / 300) ~ 18 deg down
 
 
 def log(message):
