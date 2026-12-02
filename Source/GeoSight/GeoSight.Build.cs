@@ -14,7 +14,8 @@ public class GeoSight : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"CesiumRuntime",
-			"GeoSightCore"
+			"GeoSightCore",
+			"ProceduralMeshComponent"
 		});
 	}
 }
