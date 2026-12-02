@@ -1,0 +1,50 @@
+# --- Unreal Engine generated ---
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+Build/
+!Build/**/*.ico
+
+# --- IDE / solution ---
+.vs/
+.vscode/
+.idea/
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.vcxproj*
+*.xcodeproj
+*.xcworkspace
+
+# --- Build artefacts ---
+*.pdb
+*.exe
+*.dll
+*.lib
+*.exp
+*.ilk
+*.target
+*.modules
+*.app
+
+# --- SECRETS: Cesium ion tokens never go into git ---
+# Cesium for Unreal 2.x stores the project default token in these assets.
+Content/CesiumSettings/CesiumIonServers/
+# Local-only config overrides
+Config/Local/
+*.local.ini
+.env
+
+# --- OS ---
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# --- Third-party plugin fetched by Tools/Setup-Cesium.ps1 (~1 GB prebuilt) ---
+Plugins/CesiumForUnreal/
