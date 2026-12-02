@@ -139,20 +139,28 @@ def build_heatmap_graph(material):
     opacity.set_editor_property("r", HEATMAP_OPACITY)
     unreal.MaterialEditingLibrary.connect_material_property(opacity, "", unreal.MaterialProperty.MP_OPACITY)
 
-def spawn_marker(actor_subsystem):
+def spawn_marker(actor_subsystem, marker_material):
     marker = spawn(actor_subsystem, unreal.GeoAnchoredMarker, "GeoAnchoredMarker_Elmadag")
     marker.set_editor_property("marker_size_meters", MARKER_SIZE_M)
     mesh = marker.get_component_by_class(unreal.StaticMeshComponent)
-    mesh.set_material(0, rebuild_material(MARKER_MATERIAL_NAME, build_marker_graph))
+    mesh.set_material(0, marker_material)
     return marker
 
 
-def spawn_heatmap(actor_subsystem, observer):
+def spawn_heatmap(actor_subsystem, observer, heatmap_material):
     """Visibility heatmap centred under the marker; press "Compute Heatmap" once the terrain is loaded."""
     heatmap = spawn(actor_subsystem, unreal.VisibilityHeatmap, "VisibilityHeatmap_Elmadag")
     heatmap.set_editor_property("observer", observer)
-    heatmap.set_editor_property("heatmap_material", rebuild_material(HEATMAP_MATERIAL_NAME, build_heatmap_graph))
+    heatmap.set_editor_property("heatmap_material", heatmap_material)
     return heatmap
+
+
+def spawn_planner(actor_subsystem, heatmap_material, site_material):
+    """Observer placement over the same area; press "Optimise Observers" once the terrain is loaded."""
+    planner = spawn(actor_subsystem, unreal.ObserverPlacementPlanner, "ObserverPlacementPlanner_Elmadag")
+    planner.set_editor_property("heatmap_material", heatmap_material)
+    planner.set_editor_property("chosen_site_material", site_material)
+    return planner
 
 
 def main():
@@ -178,14 +186,18 @@ def main():
 
     spawn(actor_subsystem, unreal.CesiumSunSky, "CesiumSunSky")
     add_exposure_volume(actor_subsystem)
-    marker = spawn_marker(actor_subsystem)
-    spawn_heatmap(actor_subsystem, marker)
+    marker_material = rebuild_material(MARKER_MATERIAL_NAME, build_marker_graph)
+    heatmap_material = rebuild_material(HEATMAP_MATERIAL_NAME, build_heatmap_graph)
+    marker = spawn_marker(actor_subsystem, marker_material)
+    spawn_heatmap(actor_subsystem, marker, heatmap_material)
+    spawn_planner(actor_subsystem, heatmap_material, marker_material)
     spawn(actor_subsystem, unreal.PlayerStart, "PlayerStart", PLAYER_START_OFFSET_CM, PLAYER_START_ROTATION)
 
     if not level_subsystem.save_current_level():
         raise RuntimeError("Could not save " + MAP_PATH)
 
-    log("Created " + MAP_PATH + ". Select VisibilityHeatmap_Elmadag and press Compute Heatmap once the terrain has loaded.")
+    log("Created " + MAP_PATH + ". Once the terrain has loaded, select VisibilityHeatmap_Elmadag and press Compute Heatmap,"
+        " or ObserverPlacementPlanner_Elmadag and press Optimise Observers.")
 
 
 main()
