@@ -15,20 +15,28 @@ namespace GeoSight::Visualization
 
 	void FHeatmapRenderer::Apply(UProceduralMeshComponent& Target, const FHeatmapMesh& Mesh, UMaterialInterface* Material)
 	{
-		const FTransform& ComponentTransform = Target.GetComponentTransform();
+		Upload(Target, Mesh, Target.GetComponentTransform(), Material);
+	}
 
+	void FHeatmapRenderer::ApplyLocal(UProceduralMeshComponent& Target, const FHeatmapMesh& Mesh, UMaterialInterface* Material)
+	{
+		Upload(Target, Mesh, FTransform::Identity, Material);
+	}
+
+	void FHeatmapRenderer::Upload(UProceduralMeshComponent& Target, const FHeatmapMesh& Mesh, const FTransform& MeshToLocal, UMaterialInterface* Material)
+	{
 		TArray<FVector> LocalVertices;
 		LocalVertices.Reserve(Mesh.VerticesMeters.Num());
 		for (const FVector& Vertex : Mesh.VerticesMeters)
 		{
-			LocalVertices.Add(ComponentTransform.InverseTransformPosition(Vertex * CentimetersPerMeter));
+			LocalVertices.Add(MeshToLocal.InverseTransformPosition(Vertex * CentimetersPerMeter));
 		}
 
 		TArray<FVector> LocalNormals;
 		LocalNormals.Reserve(Mesh.Normals.Num());
 		for (const FVector& Normal : Mesh.Normals)
 		{
-			LocalNormals.Add(ComponentTransform.InverseTransformVectorNoScale(Normal));
+			LocalNormals.Add(MeshToLocal.InverseTransformVectorNoScale(Normal));
 		}
 
 		Target.ClearAllMeshSections();

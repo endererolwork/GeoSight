@@ -11,6 +11,7 @@
 #include "Visualization/ColorMap.h"
 #include "Visualization/HeatmapMeshBuilder.h"
 #include "Visualization/HeatmapRenderer.h"
+#include "Visualization/OverlayPalette.h"
 
 using namespace GeoSight;
 
@@ -49,9 +50,11 @@ void AVisibilityHeatmap::ComputeHeatmap()
 	const TArray<Visibility::FCellVisibility> Cells =
 		VisibilityModel.GetEstimator().Estimate(AreaGrid, FVector2D(ObserverMeters), VisibilityModel.GetSettings());
 
-	const Visualization::FViridisColorMap ColorMap;
+	const Visualization::FViridisColorMap Viridis;
+	const Visualization::FFadedColorMap ColorMap(Viridis, 0.0, Visualization::Palette::UnseenOpacity, Visualization::Palette::FullOpacity);
 	Visualization::FHeatmapRenderer::Apply(*HeatmapMesh,
-		Visualization::FHeatmapMeshBuilder::Build(AreaGrid, VisibilityModel.GetHeightField(), Cells, ColorMap, HoverMeters),
+		Visualization::FHeatmapMeshBuilder::Build(AreaGrid, VisibilityModel.GetHeightField(), Cells, ColorMap, HoverMeters,
+			Visualization::Palette::SubdivisionsFor(CellSizeMeters)),
 		HeatmapMaterial);
 
 	// Summary for the Details panel and the log.

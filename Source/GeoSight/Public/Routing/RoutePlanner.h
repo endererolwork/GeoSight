@@ -85,15 +85,19 @@ private:
 
 	// --- Display --------------------------------------------------------
 
-	/** Vertex-colour material (the heatmap material works). */
+	/** Opaque vertex-colour material for the two lines. */
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Display")
 	TObjectPtr<UMaterialInterface> RouteMaterial;
+
+	/** Translucent vertex-colour material for the exposure field (the heatmap material). */
+	UPROPERTY(EditAnywhere, Category = "GeoSight|Display")
+	TObjectPtr<UMaterialInterface> ExposureMaterial;
 
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Display")
 	bool bShowExposureField = true;
 
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Display", meta = (ClampMin = "1.0", Units = "Meters"))
-	double RouteWidthMeters = 12.0;
+	double RouteWidthMeters = 26.0;
 
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Display", meta = (ClampMin = "0.0", Units = "Meters"))
 	double HoverMeters = 4.0;

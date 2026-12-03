@@ -19,6 +19,8 @@
 #include "Visualization/ColorMap.h"
 #include "Visualization/HeatmapMeshBuilder.h"
 #include "Visualization/HeatmapRenderer.h"
+#include "Visualization/OverlayPalette.h"
+#include "Visualization/TowerMeshBuilder.h"
 
 using namespace GeoSight;
 
@@ -61,8 +63,9 @@ AObserverPlacementPlanner::AObserverPlacementPlanner()
 	RootComponent = CoverageMesh;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	ChosenSiteMarkers = CreateMarkers(*this, TEXT("ChosenSiteMarkers"), Cylinder.Object);
-	ChosenSiteMarkers->SetupAttachment(RootComponent);
+	ChosenSiteTowers = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("ChosenSiteTowers"));
+	ChosenSiteTowers->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ChosenSiteTowers->SetupAttachment(RootComponent);
 	CandidateSiteMarkers = CreateMarkers(*this, TEXT("CandidateSiteMarkers"), Cylinder.Object);
 	CandidateSiteMarkers->SetupAttachment(RootComponent);
 }
@@ -115,13 +118,14 @@ void AObserverPlacementPlanner::OptimiseObservers()
 	{
 		Combined.Add(Visibility::FCellVisibility{Probability, 0.0});
 	}
-	const Visualization::FViridisColorMap ColorMap;
+	const Visualization::FViridisColorMap Viridis;
+	const Visualization::FFadedColorMap ColorMap(Viridis, 0.0, Visualization::Palette::UnseenOpacity, Visualization::Palette::FullOpacity);
 	Visualization::FHeatmapRenderer::Apply(*CoverageMesh,
-		Visualization::FHeatmapMeshBuilder::Build(AreaGrid, HeightField, Combined, ColorMap, HoverMeters),
+		Visualization::FHeatmapMeshBuilder::Build(AreaGrid, HeightField, Combined, ColorMap, HoverMeters,
+			Visualization::Palette::SubdivisionsFor(CellSizeMeters)),
 		HeatmapMaterial);
 
-	// Display: tall markers on chosen sites, short ones on the other candidates.
-	ChosenSiteMarkers->ClearInstances();
+	// Display: towers on the chosen sites, short posts on the other candidates.
 	CandidateSiteMarkers->ClearInstances();
 	LastChosenSites.Reset();
 	for (int32 Site = 0; Site < Sites.Num(); ++Site)
@@ -131,16 +135,14 @@ void AObserverPlacementPlanner::OptimiseObservers()
 			CandidateSiteMarkers->AddInstance(MarkerTransform(OnGround(HeightField, Sites[Site]), CandidateMarkerHeightMeters), /*bWorldSpace*/ true);
 		}
 	}
+	Visualization::FHeatmapMesh Towers;
 	for (const int32 Site : Result.Sites)
 	{
 		const FVector Ground = OnGround(HeightField, Sites[Site]);
-		ChosenSiteMarkers->AddInstance(MarkerTransform(Ground, ChosenMarkerHeightMeters), /*bWorldSpace*/ true);
+		Visualization::FTowerMeshBuilder::Append(Towers, Ground, Visualization::Palette::SuggestedSite, TowerScale);
 		LastChosenSites.Add(Ground * CentimetersPerMeter);
 	}
-	if (ChosenSiteMaterial)
-	{
-		ChosenSiteMarkers->SetMaterial(0, ChosenSiteMaterial);
-	}
+	Visualization::FHeatmapRenderer::Apply(*ChosenSiteTowers, Towers, TowerMaterial);
 
 	LastTerrainMisses = VisibilityModel.GetHeightField().GetMissCount();
 
@@ -160,7 +162,7 @@ void AObserverPlacementPlanner::OptimiseObservers()
 void AObserverPlacementPlanner::ClearPlan()
 {
 	CoverageMesh->ClearAllMeshSections();
-	ChosenSiteMarkers->ClearInstances();
+	ChosenSiteTowers->ClearAllMeshSections();
 	CandidateSiteMarkers->ClearInstances();
 	LastChosenSites.Reset();
 	LastCoveragePercent = 0.0;

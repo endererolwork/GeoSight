@@ -17,6 +17,7 @@
 #include "Visualization/ColorMap.h"
 #include "Visualization/HeatmapMeshBuilder.h"
 #include "Visualization/HeatmapRenderer.h"
+#include "Visualization/OverlayPalette.h"
 #include "Visualization/RouteRibbonBuilder.h"
 
 using namespace GeoSight;
@@ -24,7 +25,6 @@ using namespace GeoSight;
 namespace
 {
 	constexpr double CentimetersPerMeter = 100.0;
-	const FColor ShortestRouteColor(235, 235, 235);
 
 	UProceduralMeshComponent* CreateOverlay(AActor& Owner, const TCHAR* Name)
 	{
@@ -123,16 +123,18 @@ void ARoutePlanner::PlanRoute()
 	LastShortestExposedMeters = Reference.Evaluation.ExposedMeters;
 	LastTerrainMisses = VisibilityModel.GetHeightField().GetMissCount();
 
-	// 3. Display.
-	const Visualization::FViridisColorMap Viridis;
-	const Visualization::FConstantColorMap Plain(ShortestRouteColor);
-	Visualization::FHeatmapRenderer::Apply(*RouteMesh,
-		Visualization::FRouteRibbonBuilder::Build(Plan.Evaluation.PointsMeters, Plan.Evaluation.Exposure, Viridis, RouteWidthMeters, HoverMeters + 1.0),
-		RouteMaterial);
-	Visualization::FHeatmapRenderer::Apply(*ShortestRouteMesh,
-		Visualization::FRouteRibbonBuilder::Build(Reference.Evaluation.PointsMeters, Reference.Evaluation.Exposure, Plain, RouteWidthMeters * 0.4, HoverMeters + 0.5),
-		RouteMaterial);
+	// 3. Display: plain, strong line colours; the field below carries the exposure.
+	const auto DrawLine = [&](UProceduralMeshComponent& Mesh, const Routing::FRouteEvaluation& Route, const FColor& Color, double WidthMeters, double LiftMeters)
+	{
+		Visualization::FHeatmapRenderer::Apply(Mesh,
+			Visualization::FRouteRibbonBuilder::BuildDraped(Route.PointsMeters, VisibilityModel.GetHeightField(), Color, WidthMeters, HoverMeters + LiftMeters),
+			RouteMaterial);
+	};
+	DrawLine(*RouteMesh, Plan.Evaluation, Visualization::Palette::LeastVisibleRoute, RouteWidthMeters, 6.0);
+	DrawLine(*ShortestRouteMesh, Reference.Evaluation, Visualization::Palette::ShortestRoute, RouteWidthMeters * 0.6, 3.0);
 
+	const Visualization::FViridisColorMap Viridis;
+	const Visualization::FFadedColorMap ExposureColors(Viridis, 0.0, Visualization::Palette::UnseenOpacity, Visualization::Palette::FullOpacity);
 	ExposureMesh->ClearAllMeshSections();
 	if (bShowExposureField)
 	{
@@ -142,8 +144,9 @@ void ARoutePlanner::PlanRoute()
 			Cells.Add(Visibility::FCellVisibility{Value, 0.0});
 		}
 		Visualization::FHeatmapRenderer::Apply(*ExposureMesh,
-			Visualization::FHeatmapMeshBuilder::Build(AreaGrid, VisibilityModel.GetHeightField(), Cells, Viridis, HoverMeters),
-			RouteMaterial);
+			Visualization::FHeatmapMeshBuilder::Build(AreaGrid, VisibilityModel.GetHeightField(), Cells, ExposureColors, HoverMeters,
+				Visualization::Palette::SubdivisionsFor(AreaGrid.GetCellSizeMeters())),
+			ExposureMaterial);
 	}
 
 	if (!bLastRouteFound)

@@ -6,12 +6,12 @@
 #include "GameFramework/Actor.h"
 #include "ObserverPost.generated.h"
 
-class UStaticMeshComponent;
+class UObservationTowerComponent;
+class UTerrainSnapComponent;
 
 /**
- * A what-if observation post placed at run time (Play-mode panel). Only a
- * visible marker: the observer stands on the ground below its location.
- * No collision, so it never blocks the sight lines it stands for.
+ * A what-if observation post of scenario B, placed at run time (Play-mode
+ * panel): a magenta tower that stands on the terrain below its location.
  */
 UCLASS(NotBlueprintable, ClassGroup = (GeoSight), meta = (DisplayName = "Observer Post"))
 class GEOSIGHT_API AObserverPost : public AActor
@@ -23,5 +23,8 @@ public:
 
 private:
 	UPROPERTY(VisibleAnywhere, Category = "GeoSight")
-	TObjectPtr<UStaticMeshComponent> Mesh;
+	TObjectPtr<UObservationTowerComponent> Tower;
+
+	UPROPERTY(VisibleAnywhere, Category = "GeoSight")
+	TObjectPtr<UTerrainSnapComponent> TerrainSnap;
 };

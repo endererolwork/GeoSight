@@ -84,15 +84,15 @@ private:
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Display")
 	TObjectPtr<UMaterialInterface> HeatmapMaterial;
 
-	/** Material of the chosen-site markers. */
+	/** Vertex-colour material of the towers on the chosen sites. */
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Display")
-	TObjectPtr<UMaterialInterface> ChosenSiteMaterial;
+	TObjectPtr<UMaterialInterface> TowerMaterial;
 
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Display", meta = (ClampMin = "0.0", Units = "Meters"))
 	double HoverMeters = 3.0;
 
-	UPROPERTY(EditAnywhere, Category = "GeoSight|Display", meta = (ClampMin = "1.0", Units = "Meters"))
-	double ChosenMarkerHeightMeters = 60.0;
+	UPROPERTY(EditAnywhere, Category = "GeoSight|Display", meta = (ClampMin = "0.1", UIMax = "10.0"))
+	double TowerScale = 6.0;
 
 	// --- Last run (read-only) -------------------------------------------
 
@@ -127,7 +127,7 @@ private:
 	TObjectPtr<UProceduralMeshComponent> CoverageMesh;
 
 	UPROPERTY(VisibleAnywhere, Category = "GeoSight|Components")
-	TObjectPtr<UInstancedStaticMeshComponent> ChosenSiteMarkers;
+	TObjectPtr<UProceduralMeshComponent> ChosenSiteTowers;
 
 	UPROPERTY(VisibleAnywhere, Category = "GeoSight|Components")
 	TObjectPtr<UInstancedStaticMeshComponent> CandidateSiteMarkers;

@@ -6,7 +6,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GeoSightGameMode.generated.h"
 
-/** Flying camera (ADefaultPawn, WASD + mouse) and the what-if player controller. */
+/** Flying camera (AGeoSightPawn, WASD + mouse) and the what-if player controller. */
 UCLASS(NotBlueprintable)
 class GEOSIGHT_API AGeoSightGameMode : public AGameModeBase
 {

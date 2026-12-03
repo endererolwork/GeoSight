@@ -5,19 +5,12 @@
 #include "CesiumGeoreference.h"
 #include "CesiumGlobeAnchorComponent.h"
 #include "Geo/GeoreferenceConverter.h"
-#include "Components/StaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
 #include "GeoSight.h"
-#include "UObject/ConstructorHelpers.h"
+#include "Terrain/TerrainSnapComponent.h"
+#include "Visualization/ObservationTowerComponent.h"
+#include "Visualization/OverlayPalette.h"
 
 using GeoSight::Geo::FGeodeticPosition;
-
-namespace
-{
-	/** The engine cube is 100 cm per edge. */
-	constexpr float EngineCubeEdgeCentimeters = 100.0f;
-	constexpr float CentimetersPerMeter = 100.0f;
-}
 
 AGeoAnchoredMarker::AGeoAnchoredMarker()
 {
@@ -28,18 +21,13 @@ AGeoAnchoredMarker::AGeoAnchoredMarker()
 	Longitude = Default.GetLongitude();
 	HeightMeters = Default.GetHeightMeters();
 
-	MarkerMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MarkerMesh"));
-	MarkerMesh->SetMobility(EComponentMobility::Movable); // Globe anchors move the root.
-	MarkerMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	RootComponent = MarkerMesh;
-
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (CubeMesh.Succeeded())
-	{
-		MarkerMesh->SetStaticMesh(CubeMesh.Object);
-	}
+	Tower = CreateDefaultSubobject<UObservationTowerComponent>(TEXT("Tower"));
+	Tower->SetMobility(EComponentMobility::Movable); // Globe anchors move the root.
+	Tower->SetAccentColor(GeoSight::Visualization::Palette::ScenarioA);
+	RootComponent = Tower;
 
 	GlobeAnchor = CreateDefaultSubobject<UCesiumGlobeAnchorComponent>(TEXT("GlobeAnchor"));
+	TerrainSnap = CreateDefaultSubobject<UTerrainSnapComponent>(TEXT("TerrainSnap"));
 }
 
 void AGeoAnchoredMarker::SetGeodeticPosition(const FGeodeticPosition& InPosition)
@@ -58,7 +46,6 @@ FGeodeticPosition AGeoAnchoredMarker::GetGeodeticPosition() const
 void AGeoAnchoredMarker::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	ApplyMarkerSize();
 	ApplyGeodeticPosition();
 }
 
@@ -72,7 +59,6 @@ void AGeoAnchoredMarker::BeginPlay()
 void AGeoAnchoredMarker::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-	ApplyMarkerSize();
 	ApplyGeodeticPosition();
 }
 #endif
@@ -98,17 +84,7 @@ void AGeoAnchoredMarker::ApplyGeodeticPosition()
 
 	const FGeodeticPosition Position = GetGeodeticPosition();
 	GlobeAnchor->MoveToLongitudeLatitudeHeight(Position.ToLongitudeLatitudeHeight());
+	TerrainSnap->SnapToTerrain();  // retried by the component until the tiles are there
 
 	UE_LOG(LogGeoSight, Verbose, TEXT("%s anchored at %s"), *GetName(), *Position.ToString());
-}
-
-void AGeoAnchoredMarker::ApplyMarkerSize()
-{
-	if (!IsValid(MarkerMesh))
-	{
-		return;
-	}
-
-	const float Scale = (MarkerSizeMeters * CentimetersPerMeter) / EngineCubeEdgeCentimeters;
-	MarkerMesh->SetRelativeScale3D(FVector(Scale));
 }

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Visibility/MonteCarloVisibilityEstimator.h"
+#include "Visualization/TowerMeshBuilder.h"
 #include "VisibilityModelSettings.generated.h"
 
 /**
@@ -15,8 +16,9 @@ struct GEOSIGHT_API FVisibilityModelSettings
 {
 	GENERATED_BODY()
 
+	/** Eyes above the ground: the cabin of the observation tower. Use about 1.8 for a person on foot. */
 	UPROPERTY(EditAnywhere, Category = "Heights", meta = (ClampMin = "0.0", UIMax = "20.0", Units = "Meters"))
-	double ObserverEyeHeightMeters = 1.8;
+	double ObserverEyeHeightMeters = GeoSight::Visualization::FTowerMeshBuilder::EyeHeightMeters;
 
 	UPROPERTY(EditAnywhere, Category = "Heights", meta = (ClampMin = "0.0", UIMax = "5.0", Units = "Meters"))
 	double TargetHeightMeters = 1.0;

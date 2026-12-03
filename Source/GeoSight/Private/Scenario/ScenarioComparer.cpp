@@ -9,9 +9,15 @@
 #include "ProceduralMeshComponent.h"
 #include "Routing/GridRouteGraph.h"
 #include "Scenario/ScenarioEvaluator.h"
+#include "Terrain/AreaStreamingComponent.h"
+#include "Terrain/MemoizedHeightField.h"
+#include "Terrain/TerrainReadiness.h"
+#include "Terrain/WorldHeightField.h"
 #include "Visualization/ColorMap.h"
+#include "Visualization/AreaOutline.h"
 #include "Visualization/HeatmapMeshBuilder.h"
 #include "Visualization/HeatmapRenderer.h"
+#include "Visualization/OverlayPalette.h"
 #include "Visualization/RouteRibbonBuilder.h"
 
 using namespace GeoSight;
@@ -19,8 +25,9 @@ using namespace GeoSight;
 namespace
 {
 	constexpr double CentimetersPerMeter = 100.0;
-	const FColor RouteAColor(0, 200, 255);   // cyan
-	const FColor RouteBColor(255, 40, 200);  // magenta
+	constexpr double AreaFrameWidthMeters = 8.0;
+	constexpr double RouteBWidthFactor = 0.45;
+	constexpr double TerrainChangeToleranceMeters = 2.0;
 
 	UProceduralMeshComponent* CreateOverlay(AActor& Owner, const TCHAR* Name)
 	{
@@ -44,7 +51,7 @@ namespace
 
 AScenarioComparer::AScenarioComparer()
 {
-	PrimaryActorTick.bCanEverTick = true;  // only for Live Update
+	PrimaryActorTick.bCanEverTick = true;  // Live Update and waiting for terrain
 	ScenarioA.Name = TEXT("A: current posts");
 	ScenarioB.Name = TEXT("B: proposal");
 	ScenarioA.Model.SamplesPerCell = 8;
@@ -56,6 +63,9 @@ AScenarioComparer::AScenarioComparer()
 	RouteAMesh->SetupAttachment(RootComponent);
 	RouteBMesh = CreateOverlay(*this, TEXT("RouteBMesh"));
 	RouteBMesh->SetupAttachment(RootComponent);
+	AreaFrameMesh = CreateOverlay(*this, TEXT("AreaFrameMesh"));
+	AreaFrameMesh->SetupAttachment(RootComponent);
+	AreaStreaming = CreateDefaultSubobject<UAreaStreamingComponent>(TEXT("AreaStreaming"));
 }
 
 void AScenarioComparer::CompareScenarios()
@@ -67,11 +77,14 @@ void AScenarioComparer::CompareScenarios()
 	}
 	const double StartSeconds = FPlatformTime::Seconds();
 
-	// The area follows the actor; moving it invalidates every cached row.
-	if (!GetActorLocation().Equals(CachedCenter))
+	// Cached rows and heights belong to one area and one state of the terrain: drop them
+	// when the actor moved or when finer (or coarser) tiles replaced the ground meanwhile.
+	TOptional<TArray<double>> Probe = ProbeTerrain();
+	if (!GetActorLocation().Equals(CachedCenter) || !Terrain::FTerrainReadiness::IsSettled(CachedTerrainProbe, Probe, TerrainChangeToleranceMeters))
 	{
 		InvalidateCaches();
 		CachedCenter = GetActorLocation();
+		CachedTerrainProbe = MoveTemp(Probe);
 	}
 	EnsureRuntime(*World, ScenarioA, RuntimeA);
 	EnsureRuntime(*World, ScenarioB, RuntimeB);
@@ -121,6 +134,10 @@ void AScenarioComparer::CompareScenarios()
 	LastObserverSignature = ObserverSignature();
 	Redraw();
 
+	// Rows estimated over unloaded tiles are wrong: come back once the terrain is there.
+	TerrainRetries = Summary.TerrainMisses > 0 ? TerrainRetries + 1 : 0;
+	bAwaitingTerrain = bCompareWhenTerrainLoads && Summary.TerrainMisses > 0 && TerrainRetries <= MaxTerrainRetries;
+
 	Summary.ComputeMilliseconds = (FPlatformTime::Seconds() - StartSeconds) * 1000.0;
 	UE_LOG(LogGeoSight, Log,
 		TEXT("%s: coverage A %.1f %% / B %.1f %%; route in sight A %.0f m / B %.0f m; %d rows estimated in %.0f ms; terrain misses %d"),
@@ -135,9 +152,12 @@ void AScenarioComparer::Redraw()
 		return;
 	}
 
-	const Terrain::IHeightField& HeightField = RuntimeA.Model->GetHeightField();
+	const Terrain::IHeightField& HeightField = *RuntimeA.DrapeHeights;
+	const int32 Subdivisions = Visualization::Palette::SubdivisionsFor(LastGrid->GetCellSizeMeters());
 	const Visualization::FViridisColorMap Viridis;
 	const Visualization::FDivergingColorMap Diverging;
+	const Visualization::FFadedColorMap SeenColors(Viridis, 0.0, Visualization::Palette::UnseenOpacity, Visualization::Palette::FullOpacity);
+	const Visualization::FFadedColorMap ChangeColors(Diverging, 0.5, Visualization::Palette::NoChangeOpacity, Visualization::Palette::FullOpacity);
 
 	if (View == EScenarioView::Difference)
 	{
@@ -148,25 +168,24 @@ void AScenarioComparer::Redraw()
 			Mapped.Add(Visualization::FDivergingColorMap::FromDifference(LastSeenB[Cell] - LastSeenA[Cell]));
 		}
 		Visualization::FHeatmapRenderer::Apply(*OverlayMesh,
-			Visualization::FHeatmapMeshBuilder::Build(*LastGrid, HeightField, AsCells(Mapped), Diverging, HoverMeters), OverlayMaterial);
+			Visualization::FHeatmapMeshBuilder::Build(*LastGrid, HeightField, AsCells(Mapped), ChangeColors, HoverMeters, Subdivisions), OverlayMaterial);
 	}
 	else
 	{
 		const TArray<double>& Seen = View == EScenarioView::ScenarioA ? LastSeenA : LastSeenB;
 		Visualization::FHeatmapRenderer::Apply(*OverlayMesh,
-			Visualization::FHeatmapMeshBuilder::Build(*LastGrid, HeightField, AsCells(Seen), Viridis, HoverMeters), OverlayMaterial);
+			Visualization::FHeatmapMeshBuilder::Build(*LastGrid, HeightField, AsCells(Seen), SeenColors, HoverMeters, Subdivisions), OverlayMaterial);
 	}
 
-	auto DrawRoute = [&](UProceduralMeshComponent& Mesh, const TArray<FVector>& Points, const FColor& Color, double Lift)
+	const auto DrawLine = [&](UProceduralMeshComponent& Mesh, const TArray<FVector>& Points, const FColor& Color, double WidthMeters, double LiftMeters)
 	{
-		TArray<double> Zeros;
-		Zeros.Init(0.0, Points.Num());
-		const Visualization::FConstantColorMap Constant(Color);
 		Visualization::FHeatmapRenderer::Apply(Mesh,
-			Visualization::FRouteRibbonBuilder::Build(Points, Zeros, Constant, RouteWidthMeters, HoverMeters + Lift), OverlayMaterial);
+			Visualization::FRouteRibbonBuilder::BuildDraped(Points, HeightField, Color, WidthMeters, HoverMeters + LiftMeters),
+			RouteMaterial ? RouteMaterial : OverlayMaterial);
 	};
-	DrawRoute(*RouteAMesh, LastRouteA, RouteAColor, 1.0);
-	DrawRoute(*RouteBMesh, LastRouteB, RouteBColor, 1.5);
+	DrawLine(*AreaFrameMesh, Visualization::FAreaOutline::Build(*LastGrid, HeightField), Visualization::Palette::AreaFrame, AreaFrameWidthMeters, 0.0);
+	DrawLine(*RouteAMesh, LastRouteA, Visualization::Palette::ScenarioA, RouteWidthMeters, 3.0);
+	DrawLine(*RouteBMesh, LastRouteB, Visualization::Palette::ScenarioB, RouteWidthMeters * RouteBWidthFactor, 6.0);
 }
 
 void AScenarioComparer::ShowScenarioA()
@@ -195,6 +214,7 @@ void AScenarioComparer::ClearComparison()
 	OverlayMesh->ClearAllMeshSections();
 	RouteAMesh->ClearAllMeshSections();
 	RouteBMesh->ClearAllMeshSections();
+	AreaFrameMesh->ClearAllMeshSections();
 	LastGrid.Reset();
 	Summary = FScenarioComparisonSummary();
 	InvalidateCaches();
@@ -234,6 +254,11 @@ AActor* AScenarioComparer::RemoveObserverNear(bool bScenarioB, const FVector& Wo
 	return Removed;
 }
 
+void AScenarioComparer::ResetScenarioBObservers()
+{
+	ScenarioB.Observers = ScenarioA.Observers;
+}
+
 void AScenarioComparer::SetDetectionHalfRange(bool bScenarioB, double Meters)
 {
 	(bScenarioB ? ScenarioB : ScenarioA).Model.DetectionHalfRangeMeters = FMath::Max(1.0, Meters);
@@ -245,9 +270,23 @@ void AScenarioComparer::SetExposureWeight(bool bScenarioB, double Weight)
 	(bScenarioB ? ScenarioB : ScenarioA).ExposureWeight = FMath::Max(0.0, Weight);  // route only: rows stay valid
 }
 
+void AScenarioComparer::BeginPlay()
+{
+	Super::BeginPlay();
+	bAwaitingTerrain = bCompareWhenTerrainLoads;  // first compare as soon as the tiles are in
+	TerrainRetries = 0;
+	LastTerrainProbe.Reset();
+	AreaStreaming->Cover(GetActorLocation(), FMath::Max(CellsX, CellsY) * CellSizeMeters * 0.5);
+}
+
 void AScenarioComparer::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (bAwaitingTerrain)
+	{
+		TickTerrainWait(DeltaSeconds);
+		return;
+	}
 	if (!bLiveUpdate)
 	{
 		return;
@@ -288,6 +327,44 @@ void AScenarioComparer::PostEditChangeProperty(FPropertyChangedEvent& Event)
 }
 #endif
 
+void AScenarioComparer::TickTerrainWait(float DeltaSeconds)
+{
+	SecondsSinceTerrainCheck += DeltaSeconds;
+	if (SecondsSinceTerrainCheck < TerrainCheckIntervalSeconds)
+	{
+		return;
+	}
+	SecondsSinceTerrainCheck = 0.0;
+
+	// Tiles arrive coarse and are refined: wait until two probes in a row agree.
+	TOptional<TArray<double>> Probe = ProbeTerrain();  // 25 traces: cheap to repeat
+	const bool bSettled = Terrain::FTerrainReadiness::IsSettled(LastTerrainProbe, Probe);
+	LastTerrainProbe = MoveTemp(Probe);
+	if (!bSettled)
+	{
+		return;
+	}
+
+	InvalidateCaches();  // drop rows estimated over missing tiles
+	CompareScenarios();  // waits again if some tiles were still missing
+}
+
+TOptional<TArray<double>> AScenarioComparer::ProbeTerrain() const
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return {};
+	}
+	const Terrain::FWorldHeightField HeightField(*World, Terrain::FWorldHeightField::FSettings{}, {this});
+	return Terrain::FTerrainReadiness::Probe(HeightField, MakeAreaGrid());
+}
+
+Grid::FAreaGrid AScenarioComparer::MakeAreaGrid() const
+{
+	return Grid::FAreaGrid::Centered(FVector2D(GetActorLocation() / CentimetersPerMeter), CellSizeMeters, CellsX, CellsY);
+}
+
 void AScenarioComparer::InvalidateCaches()
 {
 	RuntimeA = FScenarioRuntime();
@@ -312,10 +389,10 @@ void AScenarioComparer::EnsureRuntime(const UWorld& World, const FWhatIfScenario
 		Ignored.Add(Observer);
 	}
 
-	const FVector CenterMeters = GetActorLocation() / CentimetersPerMeter;
-	const Grid::FAreaGrid AreaGrid = Grid::FAreaGrid::Centered(FVector2D(CenterMeters), CellSizeMeters, CellsX, CellsY);
+	const Grid::FAreaGrid AreaGrid = MakeAreaGrid();
 
 	Runtime.Model = MakeUnique<Visibility::FWorldVisibilityModel>(World, WhatIf.Model, Ignored);
+	Runtime.DrapeHeights = MakeUnique<Terrain::FMemoizedHeightField>(Runtime.Model->GetHeightField());
 	Runtime.Cache = MakeUnique<Scenario::FVisibilityRowCache>(Runtime.Model->GetEstimator(), AreaGrid, Runtime.Model->GetSettings());
 }
 

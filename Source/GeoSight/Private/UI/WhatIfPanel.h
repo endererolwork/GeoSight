@@ -9,13 +9,18 @@ namespace GeoSight::Visualization { class IColorMap; }
 
 class AGeoSightPlayerController;
 class AScenarioComparer;
+class SVerticalBox;
+struct FScenarioComparisonSummary;
 
 /**
- * Play-mode what-if panel (Slate, C++ only): live summary of scenarios A and
- * B, sliders for B's detection range and route exposure weight, and buttons
- * to compare and to switch the overlay. All actions go through the player
- * controller, which owns the editing logic. A colour legend below the
- * buttons matches the overlay that is shown (probability or B - A).
+ * Play-mode what-if UI (Slate, C++ only).
+ *
+ * Left: the results of scenarios A and B, sliders for B's detection range and
+ * route exposure weight, buttons, and the colour scale of the shown map.
+ * Right: the guide, open by default and toggled with H or F1: every key, every
+ * colour and the meaning of the numbers.
+ *
+ * All actions go through the player controller, which owns the editing logic.
  */
 class SWhatIfPanel final : public SCompoundWidget
 {
@@ -27,15 +32,29 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
+	void ToggleHelp() { bHelpVisible = !bHelpVisible; }
+
 private:
-	FText SummaryText() const;
+	TSharedRef<SWidget> MakeControlPanel();
+	TSharedRef<SWidget> MakeGuide();
+
+	// Building blocks
+	TSharedRef<SWidget> MakeResultsTable();
 	TSharedRef<SWidget> MakeSlider(const FText& Label, float Min, float Max, float& Value, TFunction<void(float)> Apply);
-	TSharedRef<SWidget> MakeButton(const FText& Label, TFunction<void()> Action);
-	TSharedRef<SWidget> MakeLegend(const GeoSight::Visualization::IColorMap& ColorMap, const FText& Low, const FText& Title, const FText& High, bool bDifference);
+	TSharedRef<SWidget> MakeButton(const FText& Label, TFunction<void(AGeoSightPlayerController&)> Action);
+	TSharedRef<SWidget> MakeScale(const GeoSight::Visualization::IColorMap& ColorMap, const FText& Title, const FText& Low, const FText& Middle, const FText& High) const;
+
+	// Live text
+	FText StatusText() const;
+	FText ViewText() const;
+	FText ModeText() const;
+	FText ResultText(TFunctionRef<FString(const FScenarioComparisonSummary&)> Format) const;
+
 	bool IsShowingDifference() const;
 
 	TWeakObjectPtr<AGeoSightPlayerController> Controller;
 	TWeakObjectPtr<AScenarioComparer> Comparer;
 	float DetectionRangeMeters = 1500.0f;
 	float ExposureWeight = 10.0f;
+	bool bHelpVisible = true;
 };

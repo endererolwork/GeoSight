@@ -7,7 +7,7 @@
 #include "GeoSightPlayerController.generated.h"
 
 class AScenarioComparer;
-class SWidget;
+class SWhatIfPanel;
 
 /**
  * Play-mode what-if tool. Edits scenario B of the level's AScenarioComparer:
@@ -17,7 +17,10 @@ class SWidget;
  *   Tab             toggle look mode (mouse look, WASD fly) / edit mode (cursor)
  *   C               compare scenarios
  *   1 / 2 / 3       show scenario A / scenario B / difference
+ *   R               reset the posts of scenario B to those of A
+ *   H / F1          show or hide the guide (keys, colours, terms)
  *
+ * Flying is in AGeoSightPawn (WASD, E / Q, Shift).
  * A Slate panel shows coverage and route exposure of A and B and has
  * sliders for B's detection range and route exposure weight.
  */
@@ -35,6 +38,17 @@ public:
 	void ShowScenarioA();
 	void ShowScenarioB();
 	void ShowDifference();
+	void ResetScenarioB();
+	void ToggleHelp();
+
+	/** Console commands for scripted demos: click at a share of the viewport, (0, 0) top left to (1, 1) bottom right. */
+	UFUNCTION(Exec)
+	void GeoSightPlaceTower(float X, float Y);
+	UFUNCTION(Exec)
+	void GeoSightRemoveTower(float X, float Y);
+
+	/** Look mode: the mouse turns the camera. Otherwise it is a cursor that places posts. */
+	bool IsLookMode() const { return bLookMode; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -44,6 +58,10 @@ protected:
 private:
 	void PlaceObserverUnderCursor();
 	void RemoveObserverUnderCursor();
+	void PlaceObserverAt(const FVector2D& ScreenPosition);
+	void RemoveObserverAt(const FVector2D& ScreenPosition);
+	TOptional<FVector2D> GetCursorPosition() const;
+	FVector2D ToScreen(float X, float Y) const;
 	void ToggleLookMode();
 	void ApplyInputMode();
 
@@ -54,6 +72,6 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> SpawnedPosts;
 
-	TSharedPtr<SWidget> Panel;
+	TSharedPtr<SWhatIfPanel> Panel;
 	bool bLookMode = false;
 };

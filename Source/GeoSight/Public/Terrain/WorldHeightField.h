@@ -34,6 +34,7 @@ namespace GeoSight::Terrain
 		FWorldHeightField(const UWorld& InWorld, const FSettings& InSettings, TArray<const AActor*> InIgnoredActors = {});
 
 		virtual double HeightAt(double XMeters, double YMeters) const override;
+		virtual TOptional<double> TryHeightAt(double XMeters, double YMeters) const override;
 
 		int32 GetMissCount() const { return MissCount.load(); }
 

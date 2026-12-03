@@ -24,22 +24,34 @@ namespace GeoSight::Terrain
 
 	double FWorldHeightField::HeightAt(double XMeters, double YMeters) const
 	{
+		return TryHeightAt(XMeters, YMeters).Get(Settings.FallbackHeightMeters);
+	}
+
+	TOptional<double> FWorldHeightField::TryHeightAt(double XMeters, double YMeters) const
+	{
 		FCollisionQueryParams Params(SCENE_QUERY_STAT(GeoSightHeightField), /*bTraceComplex*/ true);
 		for (const AActor* Actor : IgnoredActors)
 		{
 			Params.AddIgnoredActor(Actor);
 		}
 
-		const FVector Start(XMeters * CentimetersPerMeter, YMeters * CentimetersPerMeter, Settings.TopMeters * CentimetersPerMeter);
-		const FVector End(Start.X, Start.Y, Settings.BottomMeters * CentimetersPerMeter);
-
-		FHitResult Hit;
-		if (World.LineTraceSingleByChannel(Hit, Start, End, Settings.Channel, Params))
+		// Collision meshes of neighbouring tiles can leave hairline gaps at their seams. Before
+		// reporting "not loaded", look right beside the point.
+		static const FVector2D OffsetsMeters[] = {{0.0, 0.0}, {0.37, 0.23}, {-0.37, -0.23}};
+		for (const FVector2D& Offset : OffsetsMeters)
 		{
-			return Hit.ImpactPoint.Z / CentimetersPerMeter;
+			const FVector Start(
+				(XMeters + Offset.X) * CentimetersPerMeter, (YMeters + Offset.Y) * CentimetersPerMeter, Settings.TopMeters * CentimetersPerMeter);
+			const FVector End(Start.X, Start.Y, Settings.BottomMeters * CentimetersPerMeter);
+
+			FHitResult Hit;
+			if (World.LineTraceSingleByChannel(Hit, Start, End, Settings.Channel, Params))
+			{
+				return Hit.ImpactPoint.Z / CentimetersPerMeter;
+			}
 		}
 
 		++MissCount;
-		return Settings.FallbackHeightMeters;
+		return {};
 	}
 }

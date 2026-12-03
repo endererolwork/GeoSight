@@ -7,11 +7,13 @@
 #include "Geo/GeodeticPosition.h"
 #include "GeoAnchoredMarker.generated.h"
 
-class UStaticMeshComponent;
+class UObservationTowerComponent;
+class UTerrainSnapComponent;
 class UCesiumGlobeAnchorComponent;
 
 /**
- * A visible marker pinned to a WGS84 position through a Cesium globe anchor.
+ * The existing observation post: a cyan tower pinned to a WGS84 longitude and
+ * latitude through a Cesium globe anchor, standing on the terrain there.
  *
  * Single responsibility: turn the editable geodetic properties into an anchored
  * world transform. It knows nothing about visibility, sampling or scoring.
@@ -46,9 +48,6 @@ private:
 	/** Pushes the current geodetic position into the globe anchor. */
 	void ApplyGeodeticPosition();
 
-	/** Scales the unit cube so its edge equals MarkerSizeMeters. */
-	void ApplyMarkerSize();
-
 	/** WGS84 latitude in degrees (north positive). */
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Location", meta = (ClampMin = "-90.0", ClampMax = "90.0", Units = "Degrees"))
 	double Latitude;
@@ -57,16 +56,18 @@ private:
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Location", meta = (ClampMin = "-180.0", ClampMax = "180.0", Units = "Degrees"))
 	double Longitude;
 
-	/** Height above the WGS84 ellipsoid in metres (not above sea level). */
+	/**
+	 * Height above the WGS84 ellipsoid (not above sea level), used only until the
+	 * terrain has loaded: then Terrain Snap puts the tower on the ground.
+	 */
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Location", meta = (Units = "Meters"))
 	double HeightMeters;
 
-	/** Edge length of the marker cube in metres. */
-	UPROPERTY(EditAnywhere, Category = "GeoSight|Appearance", meta = (ClampMin = "1.0", Units = "Meters"))
-	float MarkerSizeMeters = 50.0f;
+	UPROPERTY(VisibleAnywhere, Category = "GeoSight|Components")
+	TObjectPtr<UObservationTowerComponent> Tower;
 
 	UPROPERTY(VisibleAnywhere, Category = "GeoSight|Components")
-	TObjectPtr<UStaticMeshComponent> MarkerMesh;
+	TObjectPtr<UTerrainSnapComponent> TerrainSnap;
 
 	UPROPERTY(VisibleAnywhere, Category = "GeoSight|Components")
 	TObjectPtr<UCesiumGlobeAnchorComponent> GlobeAnchor;

@@ -2,11 +2,11 @@
 
 #include "UI/GeoSightGameMode.h"
 
-#include "GameFramework/DefaultPawn.h"
+#include "UI/GeoSightPawn.h"
 #include "UI/GeoSightPlayerController.h"
 
 AGeoSightGameMode::AGeoSightGameMode()
 {
-	DefaultPawnClass = ADefaultPawn::StaticClass();
+	DefaultPawnClass = AGeoSightPawn::StaticClass();
 	PlayerControllerClass = AGeoSightPlayerController::StaticClass();
 }
