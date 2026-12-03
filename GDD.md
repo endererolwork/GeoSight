@@ -8,7 +8,7 @@
 | Terrain | Cesium for Unreal v2.17.0 (Cesium World Terrain + satellite imagery) |
 | Area | Elmadağ massif, south-east of Ankara, Türkiye |
 | Author | Ender Erol ([@endererolwork](https://github.com/endererolwork)) |
-| Status | M7 done — profiling, full test suite (46/46), live Cesium timings, polish |
+| Status | M7 done — profiling, full test suite (54/54), live Cesium timings, Play-mode polish |
 
 ---
 
@@ -40,7 +40,7 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 - **Threading.** `FMonteCarloVisibilityEstimator` uses `ParallelFor` over cells. The core is thread-safe (const strategies, per-cell RNG, per-cell output slot), so tests run it in parallel and check it matches the serial result bit for bit. In the editor, `AVisibilityHeatmap` keeps `bParallelTraces = false` by default: the Unreal adapters call `UWorld::LineTraceSingleByChannel`, and while scene queries are safe from worker threads once physics is idle, Cesium can add or remove tile colliders on the game thread at the same time. Parallel traces are an opt-in (advanced) setting. M7 profiling kept the game-thread default (see 2.7); an async task over a snapshot of the tiles would be the next step if the areas grow.
 
 ### 2.3 Heatmap overlay (M3, done)
-- `AVisibilityHeatmap` builds one quad per cell on a `UProceduralMeshComponent`, draped a few metres above the terrain (corner heights from `FWorldHeightField`, a downward trace on the Cesium tiles). Vertex colours come from the Viridis palette (perceptually uniform, colour-blind safe) and a translucent vertex-colour material.
+- `AVisibilityHeatmap` builds a `UProceduralMeshComponent` draped a few metres above the terrain (heights from `FWorldHeightField`, a downward trace on the Cesium tiles). Each cell is split into pieces of at most 12.5 m so it follows the ground, and cells without terrain are left out instead of being drawn as vertical walls. Vertex colours come from the Viridis palette (perceptually uniform, colour-blind safe) and a translucent vertex-colour material.
 - **Compute Heatmap** / **Clear Heatmap** buttons in the Details panel (`CallInEditor`); read-only results show compute time, mean probability, worst standard error and terrain misses (cells whose tiles had not loaded).
 - A per-scenario view switch came with M6 (`AScenarioComparer`); M7 added a colour legend to the Play panel that follows the shown overlay (probability or B − A).
 
@@ -52,7 +52,7 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
   - `FGreedyPlacementStrategy`: greedy max coverage, within (1 − 1/e) of the optimum. The lazy mode (CELF) keeps stale gains in a max-heap; by submodularity they are upper bounds, so it picks exactly the same sites with fewer gain evaluations. Ties go to the lower site index.
   - `FAnnealingPlacementStrategy`: a decorator that refines another strategy's answer by simulated annealing (swap one chosen site for an unchosen one, geometric cooling, seeded). It returns the best set seen, so it is never worse than its input.
   - `FExhaustivePlacementStrategy`: exact, C(n, k) evaluations; the reference the heuristics are tested against.
-- **Editor**: `AObserverPlacementPlanner` with **Optimise Observers** / **Clear Plan** buttons. It puts tall markers on the chosen sites and short ones on the other candidates, and drapes the combined coverage with the Viridis colour map. Read-only results show coverage %, the greedy coverage before annealing, and the time of the matrix and of the optimisation.
+- **Editor**: `AObserverPlacementPlanner` with **Optimise Observers** / **Clear Plan** buttons. It puts orange towers on the chosen sites and small markers on the other candidates, and drapes the combined coverage with the Viridis colour map. Read-only results show coverage %, the greedy coverage before annealing, and the time of the matrix and of the optimisation.
 - AOI weights are supported by the objective (not yet exposed in the editor).
 
 ### 2.5 Least-visible route (M5, done)
@@ -60,23 +60,27 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 - **Cost model**: `IRouteCostModel`. `FExposureRouteCostModel` uses `cost = d · (1 + α · E + β · |slope|)`, where *d* is horizontal step length, *E* is the mean exposure of the two cells, and steps steeper than a maximum slope are impassable. With α = β = 0 the cost is plain distance.
 - **Search**: `FGridRouteGraph` exposes the grid as an `ISearchGraph` with 8 neighbours. Its heuristic is octile distance × the cost model's minimum cost per metre, which is admissible and consistent. `FAStarPathfinder` (an `IPathfinder`) uses a binary heap with lazy deletion and deterministic tie-breaks; with a zero heuristic it is Dijkstra, which the tests use as the optimality reference.
 - **Evaluation**: `FRouteEvaluator` reports length, *exposed metres* (∫ exposure ds, the expected distance walked in sight), max and mean exposure, plus a per-point profile. `FLeastVisibleRoutePlanner` maps start and goal to cells, runs the search and evaluates the result.
-- **Editor**: `ARoutePlanner` takes start and goal as longitude/latitude (through `ACesiumGeoreference`) and a list of observer actors. **Plan Route** draws the route as a ribbon coloured by exposure (`FRouteRibbonBuilder`), the shortest path as a thin white reference ribbon, and the exposure field underneath. Read-only results compare exposed metres and length of both routes.
+- **Editor**: `ARoutePlanner` takes start and goal as longitude/latitude (through `ACesiumGeoreference`) and a list of observer actors. **Plan Route** draws the least-visible route as a white ribbon and the shortest path as a red one, both 26 m wide and draped on the ground (`FRouteRibbonBuilder`), with the exposure field underneath. Read-only results compare exposed metres and length of both routes.
 
 ### 2.6 UI / what-if tools (M6, done)
 - **Incremental re-run**: `FVisibilityRowCache` keeps one visibility row per observer position. Moving one of five observers re-estimates one row; an unchanged scenario costs nothing. A sensor change (detection range, noise, samples) or moving the area invalidates the cache.
 - **Scenarios**: `FScenarioEvaluator` turns a set of observers (and optionally a route request) into coverage, per-cell seen probability and a least-visible route. `Compare` gives B − A deltas and a per-cell difference, drawn with a diverging blue–white–red map (`FDivergingColorMap`).
 - **Editor**: `AScenarioComparer` holds scenarios A and B (observer actors, sensor model, route exposure weight). **Compare Scenarios** computes both; **Show A / Show B / Show Difference** switch the overlay; routes are drawn in cyan (A) and magenta (B). With *Live Update* on, it re-compares by itself while observers are dragged in the viewport. Sensor range, noise, sample count and α are sliders in the Details panel.
 - **Play mode** (`AGeoSightGameMode`, `AGeoSightPlayerController`, Slate panel `SWhatIfPanel`, all C++):
-  - left click places an `AObserverPost` in scenario B and right click removes one; Tab switches between look mode (WASD + mouse) and edit mode (cursor); C compares; 1 / 2 / 3 switch the view.
+  - left click places an `AObserverPost` in scenario B and right click removes one; Tab switches between look mode (WASD + mouse) and edit mode (cursor); C compares; R resets B; 1 / 2 / 3 switch the view; H or F1 shows the guide. The full key and colour tables are in the README and in the game.
+  - the comparison runs by itself once the terrain has settled (`FTerrainReadiness`: two probes in a row agree within 0.5 m, none missing) and after every edit.
   - the panel shows posts, coverage, route length and metres in sight for A and B, and has sliders for B's detection range and exposure weight (applied when released).
+- **Towers**: observers are drawn as lattice towers (`FTowerMeshBuilder`, `UObservationTowerComponent`), cyan for A, magenta for B, orange for the optimiser's sites. Eyes are 10 m above the ground; the mesh is drawn 6× larger so it is visible from a distance. `UTerrainSnapComponent` puts them on the ground as it streams in.
+- **Placement difference**: a manual click uses exactly the clicked point, also in a valley. Only the optimiser looks for hilltops.
+- **Streaming**: Cesium unloads tiles that no camera sees, which left holes in the area as soon as the player looked away. `UAreaStreamingComponent` registers a second, fixed Cesium camera over the area so its terrain stays loaded in Play.
 - `GeoSightEditor` was not needed: the editor tooling is `CallInEditor` buttons and Details-panel sliders.
 
 ### 2.7 Quality (M7, done)
-- **Tests**: 46 Automation specs (43 tests + 3 benchmarks), all passing headlessly in about 4 s.
+- **Tests**: 54 Automation specs (51 tests + 3 benchmarks), all passing headlessly in about 4 s.
 - **Profiling**: `TRACE_CPUPROFILER_EVENT_SCOPE` markers in the core; a CPU trace of the benchmark run is exported with Unreal Insights' `TimingInsights.ExportTimerStatistics` (Docs/profiling).
 - **Live measurements**: `Tools/Editor/capture_showcase.py` drives every tool on streamed Cesium terrain, records the timings and takes the README screenshots (a screenshot set replaces the planned GIF).
 - **Bugs found by the live run and fixed**: (1) the level had no georeference tagged as Cesium's default, so the first lookup spawned a second georeference at Cesium's default origin (Denver) and the marker was anchored 9,000 km away; the level script now tags it, and `FGeoreferenceConverter::FindLevelGeoreference` never spawns one. (2) `CesiumSunSky` kept its default time zone (UTC−5), which put Ankara at night; the level sets UTC+3, 11:00 solar time.
-- **Threading decision**: live traces stay on the game thread. On live terrain one sight line costs about 5 µs, so the heatmap takes ~0.2 s and the placement matrix ~1.4 s; this is fast enough for button-driven tools and the what-if cache makes repeated comparisons cheap (4 ms).
+- **Threading decision**: live traces stay on the game thread. On live terrain one sight line costs about 6 µs, so the heatmap takes ~0.2 s and the placement matrix ~1.5 s; this is fast enough for button-driven tools and the what-if cache makes repeated comparisons cheap (8 ms).
 
 ## 3. Architecture
 
@@ -125,6 +129,8 @@ ISearchGraph, IPathfinder, FAStarPathfinder        // M5: generic A*, determinis
 FGridRouteGraph                                    // M5: 8-neighbour grid graph, octile heuristic
 FRouteEvaluator, FLeastVisibleRoutePlanner         // M5: length, exposed metres, profile
 FRouteRibbonBuilder, FConstantColorMap             // M5: route ribbon mesh
+FTowerMeshBuilder, OverlayPalette                  // M7: tower mesh, the shared overlay colours
+FTerrainReadiness, FMemoizedHeightField            // M7: has streaming settled?, cached heights
 
 // GeoSight (Unreal) - built
 AGeoAnchoredMarker         // M1: actor pinned by lat/lon/height via UCesiumGlobeAnchorComponent
@@ -142,6 +148,8 @@ FGeoreferenceConverter     // M6: lon/lat -> world metres through ACesiumGeorefe
 AScenarioComparer          // M6: A/B what-if, difference map, live update on observer moves
 AObserverPost              // M6: what-if post placed in Play
 AGeoSightGameMode, AGeoSightPlayerController, SWhatIfPanel  // M6: Play-mode tool + Slate panel
+AGeoSightPawn              // M7: fly camera, 36 m/s, Shift x5
+UObservationTowerComponent, UTerrainSnapComponent, UAreaStreamingComponent  // M7: towers on the ground, area kept loaded
 ```
 
 Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeightField` so every algorithm is verified without streaming terrain.
@@ -155,13 +163,13 @@ Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeigh
 
 | # | Goal | Done when |
 |---|---|---|
-| **M1** | Cesium terrain + geo-anchored marker | Level shows Cesium World Terrain + imagery around Elmadağ; `AGeoAnchoredMarker` cube appears at the given lat/lon/height on Play |
+| **M1** | Cesium terrain + geo-anchored marker | Level shows Cesium World Terrain + imagery around Elmadağ; `AGeoAnchoredMarker` (a cube then, a tower on the ground since M7) appears at the given lat/lon on Play |
 | **M2** ✓ | Line-of-sight service | `ILineOfSightQuery` + terrain trace implementation; debug draw of rays; Automation tests with an analytic heightfield |
 | **M3** ✓ | Monte Carlo visibility heatmap | Per-cell probability with sensor noise + terrain sampling; overlay on terrain; seedable, converges with sample count |
 | **M4** ✓ | Observer placement optimiser | Greedy (lazy) optimiser picks *N* posts; coverage % shown; tested against brute force on small cases |
 | **M5** ✓ | Least-visible route | A* on visibility-cost grid; route drawn on terrain with exposure profile |
 | **M6** ✓ | UI / what-if tools | Interactive placement, parameter sliders, scenario comparison |
-| **M7** ✓ | Profiling, tests, polish | Unreal Insights captures, performance table, full Automation suite, README GIF |
+| **M7** ✓ | Profiling, tests, polish | Unreal Insights captures, performance table, full Automation suite, README screenshots |
 
 ## 5. Non-goals
 - No real classified data, no weapon effects, no multiplayer.

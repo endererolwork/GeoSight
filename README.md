@@ -6,7 +6,7 @@ GeoSight answers both on real terrain around Ankara, using Monte Carlo line-of-s
 | Probability of being seen from the post (Monte Carlo) | Three observers placed by the optimiser |
 |---|---|
 | ![Visibility heatmap](Docs/media/01_visibility_heatmap.jpg) | ![Observer placement](Docs/media/02_observer_placement.jpg) |
-| **Least-visible route** (thin white line) over the exposure field | **What-if**: B − A after adding one post (red = seen more) |
+| **Least-visible route** (white) against the shortest path (red), over the exposure field | **What-if**: B − A after adding one tower (red = seen more) |
 | ![Least-visible route](Docs/media/03_least_visible_route.jpg) | ![Scenario difference](Docs/media/04_scenario_difference.jpg) |
 
 *Live Cesium World Terrain + Bing imagery, Elmadağ massif. All four images and the live timings below come from one scripted run: `Tools/Editor/capture_showcase.py`.*
@@ -16,7 +16,44 @@ GeoSight answers both on real terrain around Ankara, using Monte Carlo line-of-s
 - Estimates the **probability of being seen** for every cell of an area, with sensor noise and terrain sampling instead of a single ray.
 - **Optimises observer placement** (greedy, lazy evaluation on a submodular coverage objective).
 - Finds the **least-visible route** with A* on a visibility-cost grid.
-- **What-if comparison** of two scenarios (coverage %, route exposure, difference map). In Play you click on the terrain to add posts and tune the sensor with sliders. Only the observers that changed are re-estimated.
+- **What-if comparison** of two scenarios (coverage %, route exposure, difference map). In Play you click on the terrain to add towers and tune the sensor with sliders. Only the observers that changed are re-estimated.
+
+## Try it: Play mode
+Press **Play**. The terrain loads, then the tool compares by itself. Scenario **A** is today's set of towers; scenario **B** is your proposal and starts as a copy of A.
+
+| Start view with the in-game guide | Change map after adding a tower |
+|---|---|
+| ![Play mode start](Docs/media/05_play_start.jpg) | ![Change map](Docs/media/06_play_change_map.jpg) |
+
+| Key | What it does |
+|---|---|
+| Left click | Put a tower for B exactly where you click (edit mode) |
+| Right click | Take the nearest tower within 100 m out of B (edit mode) |
+| Tab | Switch between edit mode (cursor) and look mode (mouse turns the camera) |
+| W A S D / arrows | Fly at 36 m/s; hold **Shift** for 5× |
+| E / Q (or Space / Ctrl) | Up / down |
+| 1 / 2 / 3 | Map of A / map of B / change from A to B |
+| C | Compare again (also runs at the start and after every edit) |
+| R | Reset B to the towers of A |
+| H or F1 | Hide or show the guide |
+
+| Colour | Meaning |
+|---|---|
+| Yellow → teal → dark purple | A or B map: almost surely seen → seen about half the time → hidden (behind a ridge or too far away) |
+| Red / blue / no tint | Change map: B sees this ground more / less / the same |
+| Cyan | Tower of A, and the least-visible route for A (wide line) |
+| Magenta | Tower added to B, and the least-visible route for B (narrow line, on top) |
+| Orange | Towers chosen by **Optimise Observers** (editor tool) |
+| White line / red line | Editor tool **Plan Route**: least-visible route / shortest path. The thin white frame in Play is the border of the analysed 2 × 2 km area |
+
+| Term | Meaning |
+|---|---|
+| Coverage | Average chance of being seen over the whole area; higher is better for the towers |
+| Route in sight | Expected metres of the route that the towers see |
+| Detection range | Distance at which a target in plain view is spotted half the time |
+| Route avoids being seen | 0 = shortest way; higher = longer detours to stay hidden |
+
+A tower's eyes are 10 m above the ground. Towers are drawn 6× larger than life so they can be found from a kilometre away; the calculation uses the real height. A click uses exactly the point you clicked, so a tower in a valley sees little; **Optimise Observers** picks hilltops by itself.
 
 Design: [GDD.md](GDD.md) · Workflow (Turkish): [WORKFLOW.md](WORKFLOW.md)
 
@@ -29,7 +66,7 @@ Design: [GDD.md](GDD.md) · Workflow (Turkish): [WORKFLOW.md](WORKFLOW.md)
 | M4 Observer placement optimiser | done (8 new Automation tests + 2 benchmarks passing, 33 in total) |
 | M5 Least-visible route (A*) | done (8 new Automation tests + 1 benchmark passing, 42 in total) |
 | M6 UI / what-if tools | done (5 new Automation tests passing) |
-| M7 Profiling, tests, polish | done: full suite **46/46 passing** (43 tests + 3 benchmarks), live Cesium timings, Insights trace, colour legend |
+| M7 Profiling, tests, polish | done: full suite **54/54 passing** (51 tests + 3 benchmarks), live Cesium timings, Insights trace, in-game guide |
 
 ## Performance
 **Analytic-terrain benchmark** (headless, no Cesium, no physics): `GeoSight.Perf.AnalyticTerrain` ray-marches a three-hill `FGaussianHillHeightField` at 1 m steps and reports the best of several runs. Intel Core i7-13700HX, 32 GB, UE 5.3.2 Development editor, 22 worker threads.
@@ -47,15 +84,15 @@ Run it with `Automation RunTests GeoSight.Perf` (see WORKFLOW.md).
 
 | Tool | Size | Time | Result |
 |---|---|---|---|
-| Heatmap (Compute Heatmap) | 48×48 cells of 25 m × 16 samples = 36,864 sight lines | 192 ms | mean seen probability 37.8 % |
-| Placement coverage matrix (Optimise Observers) | 30 hilltop candidates × 32×32 cells × 16 samples = 491,520 sight lines | 1,364 ms | |
-| Greedy + annealing, K = 3 | 30 candidates | 11.2 ms | 86.2 % weighted coverage |
-| Route exposure field (Plan Route) | 101×73 cells of 30 m | 356 ms | |
-| A* least-visible route | 7,373 cells | 0.83 ms (3,650 nodes expanded) | **12 m in sight over 3,192 m**, against 1,353 m in sight on the 2,804 m shortest path |
-| What-if compare, first run | A: marker; B: marker + post on the best planned site | 239 ms (3 rows estimated) | coverage 41.7 % → 56.2 % |
-| What-if compare, nothing changed | | 3.7 ms (0 rows) | everything from `FVisibilityRowCache` |
+| Heatmap (Compute Heatmap) | 48×48 cells of 25 m × 16 samples = 36,864 sight lines | 213 ms | mean seen probability 57.9 % |
+| Placement coverage matrix (Optimise Observers) | 30 hilltop candidates × 32×32 cells × 8 samples = 245,760 sight lines | 1,464 ms | |
+| Greedy + annealing, K = 3 | 30 candidates | 11.7 ms | 91.7 % weighted coverage |
+| Route exposure field (Plan Route) | 101×73 cells of 30 m | 370 ms | |
+| A* least-visible route | 7,373 cells | 0.78 ms (3,623 nodes expanded) | **106 m in sight over 3,279 m**, against 2,148 m in sight on the 2,804 m shortest path |
+| What-if compare, first run | A: one tower; B: the same + a tower on the best planned site | 298 ms (3 rows estimated) | coverage 52.6 % → 60.9 % |
+| What-if compare, nothing changed | | 8.1 ms (0 rows) | everything from `FVisibilityRowCache` |
 
-Live line traces cost roughly as much per sight line as the serial analytic benchmark (~5 µs), so the heatmap is about as fast as the serial analytic one; the placement matrix is the expensive step (half a million sight lines).
+One live sight line costs about 6 µs, against about 4 µs in the serial analytic benchmark. The placement matrix is the expensive step (a quarter of a million sight lines).
 
 ### Unreal Insights
 The core algorithms carry `TRACE_CPUPROFILER_EVENT_SCOPE` markers (`GeoSight_MonteCarloVisibility`, `GeoSight_CoverageMatrix`, `GeoSight_GreedyPlacement`, `GeoSight_AnnealingPlacement`, `GeoSight_AStar`, `GeoSight_ScenarioEvaluate`). Capture and export headlessly:
@@ -75,7 +112,8 @@ flowchart LR
     A2[AObserverPlacementPlanner]
     A3[ARoutePlanner]
     A4[AScenarioComparer]
-    UI[AGeoSightPlayerController + SWhatIfPanel]
+    UI[AGeoSightPlayerController · AGeoSightPawn · SWhatIfPanel]
+    TS[UAreaStreamingComponent · UTerrainSnapComponent<br/>UObservationTowerComponent]
     W[FWorldVisibilityModel<br/>FWorldHeightField · FWorldLineOfSightQuery]
     G[FGeoreferenceConverter]
   end
@@ -85,11 +123,14 @@ flowchart LR
     P[FCoverageObjective<br/>IObserverPlacementStrategy: greedy, annealing, exhaustive]
     R[IPathfinder: FAStarPathfinder<br/>IRouteCostModel · FGridRouteGraph]
     S[FVisibilityRowCache · FScenarioEvaluator]
-    Z[FHeatmapMeshBuilder · IColorMap]
+    Z[FHeatmapMeshBuilder · FRouteRibbonBuilder<br/>FTowerMeshBuilder · IColorMap]
   end
   Cesium[(Cesium tiles<br/>+ colliders)]
   A1 & A2 & A3 & A4 --> W
   UI --> A4
+  A4 --> TS
+  TS --> Cesium
+  TS --> Z
   A3 & A4 --> G
   W -->|implements| T
   W --> Cesium
@@ -102,7 +143,7 @@ flowchart LR
 ```
 
 ## Tests
-46 Automation specs (`GeoSightTests`, Editor module) run headlessly in about 4 s:
+54 Automation specs (`GeoSightTests`, Editor module) run headlessly in about 4 s:
 ```powershell
 UnrealEditor-Cmd.exe GeoSight.uproject -ExecCmds="Automation RunTests GeoSight; Quit" -unattended -nullrhi -nosplash -nopause
 ```
@@ -111,7 +152,7 @@ UnrealEditor-Cmd.exe GeoSight.uproject -ExecCmds="Automation RunTests GeoSight; 
 | `GeoSight.Core.Geo` | 4 | geodetic clamping, Cesium axis order |
 | `GeoSight.Core.Visibility.LineOfSight` | 8 | ray marching against analytic hills, eye/target heights |
 | `GeoSight.Core.Visibility.MonteCarlo` | 8 | sampler, logistic detection, convergence, determinism (serial = parallel) |
-| `GeoSight.Core.Visualization` | 3 | heatmap mesh, Viridis colour map |
+| `GeoSight.Core.Visualization` | 11 | heatmap mesh and unknown cells, colour maps, draped route ribbons, tower mesh, area border, terrain readiness |
 | `GeoSight.Core.Placement` | 8 | coverage objective, greedy within (1 − 1/e) of exhaustive, lazy = plain, annealing bounds, hilltop picked |
 | `GeoSight.Core.Routing` | 7 | cost model, A* = Dijkstra cost, unreachable goals, route leaves the observer's side of a hill, determinism |
 | `GeoSight.Core.Scenario` | 5 | row cache re-estimates only moved observers, A/B deltas, diverging colour map |

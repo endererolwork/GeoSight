@@ -29,8 +29,8 @@ Tasarım için: [GDD.md](GDD.md).
 Level `Tools/Editor/create_elmadag_level.py` ile kod üzerinden kurulur (tekrar çalıştırılabilir, level'ı sıfırdan oluşturur):
 1. Editörde Cesium ion'a giriş yapılmış olmalı (token git-ignored asset'te kalır, level'a yazılmaz).
 2. **File → Execute Python Script...** → `Tools/Editor/create_elmadag_level.py`.
-3. Script `/Game/Maps/L_Elmadag`'i oluşturur: `CesiumGeoreference` (origin 39.8167 / 33.0061 / 2000 m), Cesium World Terrain (ion 1) + Bing Maps Aerial (ion 2), `CesiumSunSky`, `GeoAnchoredMarker` ve 1,5 km batıda doğuya bakan `PlayerStart`.
-4. **Play** → WASD + fare ile uç; küp doğuda, Elmadağ üzerinde.
+3. Script `/Game/Maps/L_Elmadag`'i oluşturur: `CesiumGeoreference` (origin 39.8167 / 33.0061 / 2000 m), Cesium World Terrain (ion 1) + Bing Maps Aerial (ion 2), `CesiumSunSky`, `GeoAnchoredMarker` (zemine oturan camgöbeği kule) ve kulenin 1,4 km batısında, zeminden 900 m yukarıda, kuleye bakan `PlayerStart`.
+4. **Play** → terrain yüklenince karşılaştırma kendiliğinden çalışır. Tuşlar aşağıda.
 `Config/DefaultEngine.ini` editör ve oyun varsayılan haritası olarak `L_Elmadag`'i kullanır.
 
 Editörü açmadan (headless) da kurulabilir; editör kapalı olmalı:
@@ -44,15 +44,48 @@ Level'da şu aktörler hazır gelir; terrain karoları yüklendikten sonra buton
 - `ScenarioComparer_Elmadag`: **Compare Scenarios**, **Show A / B / Difference**, *Live Update*
 
 ### Play modunda what-if (M6)
-**Play** → sol üstte panel açılır. Panel `ScenarioComparer_Elmadag`'in B senaryosunu düzenler:
+**Araç neyi anlatıyor?** "Bu araziyi kuleler ne kadar görüyor ve en az görünen yol hangisi?" **A** bugünkü kuleler, **B** senin önerin (A'nın kopyası olarak başlar). B'ye kule ekleyip çıkarınca kapsama ve rota nasıl değişiyor, onu gösterir.
+
+**Play** → solda kontrol paneli, sağda rehber açılır (H veya F1 ile gizlenir).
+
 | Tuş | İş |
 |---|---|
-| Sol tık | Terrain'e gözetleme noktası koy (B) |
-| Sağ tık | İmlece en yakın B noktasını kaldır |
-| Tab | Bakış modu (WASD + fare) ↔ düzenleme modu (imleç) |
-| C | Karşılaştır |
-| 1 / 2 / 3 | A / B / fark haritası |
-Slider'lar (B'nin tespit menzili, rota görülme ağırlığı) bırakınca uygulanır. Sadece değişen gözcüler yeniden hesaplanır.
+| Sol tık | B'ye, tam tıkladığın noktaya kule koy (düzenleme modu) |
+| Sağ tık | 100 m içindeki en yakın kuleyi B'den çıkar (düzenleme modu) |
+| Tab | Düzenleme modu (imleç) ↔ bakış modu (fare kamerayı çevirir) |
+| W A S D / oklar | Uç (36 m/s); **Shift** basılıyken 5 kat hızlı |
+| E / Q (veya Space / Ctrl) | Yüksel / alçal |
+| 1 / 2 / 3 | A haritası / B haritası / A'dan B'ye fark haritası |
+| C | Yeniden karşılaştır (başlangıçta ve her düzenlemeden sonra kendiliğinden çalışır) |
+| R | B'yi A'nın kulelerine döndür |
+| H veya F1 | Rehberi gizle / göster |
+| Esc | Play'i durdur (editörde) |
+
+| Renk | Anlamı |
+|---|---|
+| Sarı | A/B haritası: neredeyse kesin görülür |
+| Yeşil-turkuaz | A/B haritası: yaklaşık yarı yarıya görülür |
+| Koyu mor | A/B haritası: gizli (sırtın arkasında veya çok uzak) |
+| Kırmızı alan | Fark haritası: B burayı A'dan daha çok görüyor |
+| Mavi alan | Fark haritası: B burayı daha az görüyor (renksiz: değişiklik yok) |
+| Camgöbeği | A'nın kulesi; geniş çizgi: A için en az görünen rota |
+| Macenta | B'ye eklediğin kule; dar çizgi: B için en az görünen rota |
+| İnce beyaz çerçeve | Analiz edilen 2 × 2 km alan |
+| Turuncu kule | Editörde *Optimise Observers*'ın seçtiği yer |
+| Beyaz / kırmızı çizgi | Editörde *Plan Route*: en az görünen rota / en kısa yol |
+
+| Terim | Anlamı |
+|---|---|
+| Coverage (kapsama) | Alanın tamamında ortalama görülme olasılığı; kuleler için yüksek olan iyi |
+| Route length | Alanı en az görünerek (ve dik yamaçlardan kaçınarak) geçen yolun uzunluğu |
+| Route in sight | O yolun, kulelerin görmesi beklenen metresi |
+| Detection range | Açıktaki bir hedefin yarı yarıya fark edildiği mesafe |
+| Route avoids being seen | 0 = en kısa yol; büyüdükçe gizli kalmak için daha uzun dolaşır |
+
+- **Kule tepeye mi konuyor?** Elle tıklayınca tam tıkladığın noktaya konur; çukura koyarsan az görür. Tepeleri kendisi seçen araç *Optimise Observers*.
+- Kulenin gözü zeminden 10 m yukarıda. Model uzaktan bulunabilsin diye 6 kat büyük çizilir; hesap gerçek yüksekliği kullanır.
+- Slider'lar bırakınca uygulanır. Sadece değişen gözcüler yeniden hesaplanır.
+- Konsoldan (`~`) aynı işlemler: `GeoSightPlaceTower X Y`, `GeoSightRemoveTower X Y` (ekran oranı: 0 0 sol üst, 1 1 sağ alt).
 
 Elle kurmak istersen: Cesium paneli → *Quick Add* → Cesium World Terrain + Bing Maps Aerial, Cesium SunSky; georeference origin'i yukarıdaki değerlere ayarla; Place Actors'tan *Geo Anchored Marker* sürükle.
 
