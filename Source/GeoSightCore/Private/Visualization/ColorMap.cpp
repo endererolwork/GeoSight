@@ -62,5 +62,11 @@ namespace GeoSight::Visualization
 	{
 		return 0.5 + 0.5 * FMath::Clamp(Difference, -1.0, 1.0);
 	}
-}
 
+	FColor FFadedColorMap::Map(double Value) const
+	{
+		const double Range = FMath::Max(NeutralValue, 1.0 - NeutralValue);
+		const double Strength = FMath::Clamp(FMath::Abs(Value - NeutralValue) / Range, 0.0, 1.0);
+		return Inner.Map(Value).WithAlpha(static_cast<uint8>(FMath::RoundToInt32(255.0 * FMath::Lerp(NeutralOpacity, FullOpacity, Strength))));
+	}
+}

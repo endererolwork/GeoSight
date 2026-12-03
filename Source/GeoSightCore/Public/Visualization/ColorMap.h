@@ -39,6 +39,27 @@ namespace GeoSight::Visualization
 		static double FromDifference(double Difference);
 	};
 
+	/**
+	 * Decorator: same colours, but the alpha grows with the distance from a
+	 * neutral value, so cells that say little let the terrain show through.
+	 */
+	class GEOSIGHTCORE_API FFadedColorMap final : public IColorMap
+	{
+	public:
+		FFadedColorMap(const IColorMap& InInner, double InNeutralValue, double InNeutralOpacity, double InFullOpacity)
+			: Inner(InInner), NeutralValue(InNeutralValue), NeutralOpacity(InNeutralOpacity), FullOpacity(InFullOpacity)
+		{
+		}
+
+		virtual FColor Map(double Value) const override;
+
+	private:
+		const IColorMap& Inner;
+		double NeutralValue;
+		double NeutralOpacity;
+		double FullOpacity;
+	};
+
 	/** One colour for every value, e.g. for a reference line next to a coloured one. */
 	class FConstantColorMap final : public IColorMap
 	{
