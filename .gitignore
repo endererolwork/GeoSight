@@ -51,3 +51,6 @@ Plugins/CesiumForUnreal/
 
 # --- Cesium local HTTP request cache ---
 cesium-request-cache.sqlite*
+
+# Personal notes, never published
+Docs/private/

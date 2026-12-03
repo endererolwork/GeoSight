@@ -249,16 +249,3 @@ Repo **public** olduğu için token asla commit edilmez.
   ```
   (Git LFS hook'ları da `Tools/hooks` içinde, yani LFS bozulmaz.)
 - `--no-verify` kullanma. Token sızarsa: https://ion.cesium.com/tokens → revoke → yeni token.
-
----
-
-## 8. CV satırı
-
-> **GeoSight** — UE5 C++ ve Cesium for Unreal ile gerçek Ankara arazisinde gözetleme noktası yerleşimi ve en az görünür rota için Monte Carlo görüş hattı (line-of-sight) karar destek aracı; lazy-greedy yerleşim optimizasyonu, görünürlük maliyetli A*, Automation testleri ve Unreal Insights profillemesi. *(github.com/endererolwork/GeoSight)*
-
-## 9. Mülakat konuşma noktaları
-
-1. **Neden Monte Carlo?** Tek ışın ya görür ya görmez; gerçekte sensör konumu, göz yüksekliği ve DEM çözünürlüğü belirsiz. Hücre başına örnekleyip olasılık + standart hata vermek kararın ne kadar güvenilir olduğunu gösteriyor; seed'li olduğu için tekrarlanabilir ve test edilebilir.
-2. **Yerleşim optimizasyonu:** "En az bir gözcünün görme olasılığı" amaç fonksiyonu submodular; bu yüzden greedy (1 − 1/e) garantisi veriyor. Lazy evaluation ile maliyet ciddi düşüyor; küçük örneklerde brute force ile doğruladım.
-3. **Mimari:** Algoritmalar UObject'siz saf C++ çekirdekte, Unreal tarafı ince adaptörler. `ILineOfSightQuery`, `ICellSampler`, `IDetectionModel` arayüzleri sayesinde testte analitik arazi, uygulamada Cesium terrain kullanılıyor (Dependency Inversion, Open/Closed).
-4. **Performans ve büyük dünya:** Hücre × gözcü × örnek patlaması → çekirdekte `ParallelFor` (analitik arazide ~12 kat hızlanma), gözcü başına satır önbelleği, lazy greedy; Insights ile ölçtüm. Canlı Cesium arazisinde ışınlar ana thread'de, çünkü Cesium collider'ları akış sırasında ekleyip çıkarıyor. Cesium georeference orijinini bölgeye koyup double-precision koordinatlarla float hassasiyet sorunlarından kaçındım; hesap, alanı yüklü tutan sabit bir Cesium kamerası ve "arazi oturdu mu" kontrolünden sonra başlıyor.
