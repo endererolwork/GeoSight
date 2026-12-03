@@ -78,7 +78,7 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 ### 2.7 Quality (M7, done)
 - **Tests**: 54 Automation specs (51 tests + 3 benchmarks), all passing headlessly in about 4 s.
 - **Profiling**: `TRACE_CPUPROFILER_EVENT_SCOPE` markers in the core; a CPU trace of the benchmark run is exported with Unreal Insights' `TimingInsights.ExportTimerStatistics` (Docs/profiling).
-- **Live measurements**: `Tools/Editor/capture_showcase.py` drives every tool on streamed Cesium terrain, records the timings and takes the README screenshots (a screenshot set replaces the planned GIF).
+- **Live measurements**: `Tools/Editor/capture_showcase.py` drives every tool on streamed Cesium terrain, records the timings and takes the README screenshots.
 - **Bugs found by the live run and fixed**: (1) the level had no georeference tagged as Cesium's default, so the first lookup spawned a second georeference at Cesium's default origin (Denver) and the marker was anchored 9,000 km away; the level script now tags it, and `FGeoreferenceConverter::FindLevelGeoreference` never spawns one. (2) `CesiumSunSky` kept its default time zone (UTC−5), which put Ankara at night; the level sets UTC+3, 11:00 solar time.
 - **Threading decision**: live traces stay on the game thread. On live terrain one sight line costs about 6 µs, so the heatmap takes ~0.2 s and the placement matrix ~1.5 s; this is fast enough for button-driven tools and the what-if cache makes repeated comparisons cheap (8 ms).
 
@@ -102,7 +102,7 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 
 `GeoSightEditor` is added only when there is editor tooling to put in it.
 
-### 3.3 Key types (built through M4, then planned)
+### 3.3 Key types
 
 ```text
 // GeoSightCore (plain C++) - built
@@ -178,6 +178,6 @@ Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeigh
 ## 6. Risks
 | Risk | Mitigation |
 |---|---|
-| Tile streaming makes traces depend on loaded LOD | Force a minimum LOD around the AOI before sampling; record LOD in results |
-| Monte Carlo cost (cells × observers × samples) | Async tasks, early termination on converged cells, cache LOS per (observer, cell) |
+| Tile streaming makes traces depend on loaded LOD | A fixed Cesium camera keeps the area loaded in Play, and the comparison waits until the terrain has settled; terrain misses are reported |
+| Monte Carlo cost (cells × observers × samples) | `ParallelFor` in the core, one cached visibility row per observer, lazy greedy evaluation |
 | Cesium ion token leaking in a public repo | Token asset git-ignored + pre-commit hook (see WORKFLOW.md) |

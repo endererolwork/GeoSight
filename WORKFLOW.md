@@ -124,7 +124,7 @@ GeoSight/
 ├─ Plugins/CesiumForUnreal/   # Setup-Cesium.ps1 ile indirilir → .gitignore
 ├─ Tools/hooks/               # pre-commit (token kontrolü) + Git LFS hook'ları
 ├─ Tools/Setup-Cesium.ps1     # Cesium v2.17.0 (UE 5.3) indirme script'i
-├─ Docs/media/                # GIF, ekran görüntüleri (LFS)
+├─ Docs/media/                # README ekran görüntüleri (LFS)
 ├─ GDD.md  README.md  WORKFLOW.md
 ```
 
@@ -139,7 +139,7 @@ GeoSight/
 | | 3 | `GeoSightCore` modülü, `ILineOfSightQuery`, analitik heightfield sahtesi | M2 |
 | | 4 | `FWorldLineOfSightQuery` (Cesium tile collision), debug draw | M2 |
 | | 5 | LOS Automation testleri, tile LOD/yüklenme sorunları | M2 |
-| **2** | 6 | AOI grid, `ISampler` (jitter), `IDetectionModel` (lojistik Pd) | M3 |
+| **2** | 6 | AOI grid, `ICellSampler` (jitter), `IDetectionModel` (lojistik Pd) | M3 |
 | | 7 | `FMonteCarloVisibility`, seed'li `FRandomStream`, standart hata | M3 |
 | | 8 | Async hesaplama (`ParallelFor` / `UE::Tasks`) | M3 |
 | | 9 | Heatmap overlay (dinamik texture + decal/material), lejant | M3 |
@@ -220,7 +220,7 @@ Editör penceresi açılır, terrain yüklenince dört butona sırayla basar, `S
 
 - **Blueprint'te mantık yok.** Tüm davranış C++'ta; editör sadece aktör yerleştirmek ve Details panelinden veri düzenlemek için. Sınıflar varsayılan olarak `NotBlueprintable`, `BlueprintCallable` yalnızca M6 UI'si gerçekten isterse.
 - **SRP:** Her sınıf tek iş yapar (ör. `AGeoAnchoredMarker` sadece konumlandırır; görünürlük hesabı başka sınıfta).
-- **OCP / DIP:** Değişen kısımlar arayüz arkasında (`ILineOfSightQuery`, `ISampler`, `IDetectionModel`, `ICoverageScorer`); algoritmalar somut sınıfa değil arayüze bağımlı, bağımlılıklar constructor'dan verilir.
+- **OCP / DIP:** Değişen kısımlar arayüz arkasında (`ILineOfSightQuery`, `ICellSampler`, `IDetectionModel`, `IObserverPlacementStrategy`); algoritmalar somut sınıfa değil arayüze bağımlı, bağımlılıklar constructor'dan verilir.
 - **LSP / ISP:** Arayüzler küçük ve tek amaçlı; sahte (test) implementasyonlar gerçeğinin yerine sorunsuz geçer.
 - **Değer tipleri:** Alan verisi `GeoSight::Geo::FGeodeticPosition` gibi immutable, UObject'siz sınıflarda; oluşturulurken doğrulanır.
 - Unreal isimlendirmesi: `A`/`U`/`F`/`I` önekleri, `GeoSight::` namespace'i, `Public/` (API) – `Private/` (uygulama) ayrımı.
@@ -260,5 +260,5 @@ Repo **public** olduğu için token asla commit edilmez.
 
 1. **Neden Monte Carlo?** Tek ışın ya görür ya görmez; gerçekte sensör konumu, göz yüksekliği ve DEM çözünürlüğü belirsiz. Hücre başına örnekleyip olasılık + standart hata vermek kararın ne kadar güvenilir olduğunu gösteriyor; seed'li olduğu için tekrarlanabilir ve test edilebilir.
 2. **Yerleşim optimizasyonu:** "En az bir gözcünün görme olasılığı" amaç fonksiyonu submodular; bu yüzden greedy (1 − 1/e) garantisi veriyor. Lazy evaluation ile maliyet ciddi düşüyor; küçük örneklerde brute force ile doğruladım.
-3. **Mimari:** Algoritmalar UObject'siz saf C++ çekirdekte, Unreal tarafı ince adaptörler. `ILineOfSightQuery`, `ISampler`, `IDetectionModel` arayüzleri sayesinde testte analitik arazi, uygulamada Cesium terrain kullanılıyor (Dependency Inversion, Open/Closed).
-4. **Performans ve büyük dünya:** Hücre × gözcü × örnek patlaması → `ParallelFor`, yakınsayan hücrelerde erken durma, LOS önbelleği; Insights ile ölçtüm. Cesium georeference orijinini bölgeye koyup double-precision koordinatlarla float hassasiyet sorunlarından kaçındım; tile LOD'unun sonucu etkilemesini kontrol altına aldım.
+3. **Mimari:** Algoritmalar UObject'siz saf C++ çekirdekte, Unreal tarafı ince adaptörler. `ILineOfSightQuery`, `ICellSampler`, `IDetectionModel` arayüzleri sayesinde testte analitik arazi, uygulamada Cesium terrain kullanılıyor (Dependency Inversion, Open/Closed).
+4. **Performans ve büyük dünya:** Hücre × gözcü × örnek patlaması → çekirdekte `ParallelFor` (analitik arazide ~12 kat hızlanma), gözcü başına satır önbelleği, lazy greedy; Insights ile ölçtüm. Canlı Cesium arazisinde ışınlar ana thread'de, çünkü Cesium collider'ları akış sırasında ekleyip çıkarıyor. Cesium georeference orijinini bölgeye koyup double-precision koordinatlarla float hassasiyet sorunlarından kaçındım; hesap, alanı yüklü tutan sabit bir Cesium kamerası ve "arazi oturdu mu" kontrolünden sonra başlıyor.
