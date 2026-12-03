@@ -3,8 +3,8 @@ Creates the M1 level /Game/Maps/L_Elmadag:
   - CesiumGeoreference with its origin at Elmadag (Ankara)
   - Cesium World Terrain (ion asset 1) + Bing Maps Aerial imagery (ion asset 2)
   - CesiumSunSky + an unbound PostProcessVolume clamping exposure to daylight
-  - AGeoAnchoredMarker (25 m, emissive red) at its default Elmadag position
-  - PlayerStart 150 m west / 50 m above the marker, looking at it
+  - AGeoAnchoredMarker: the existing observation tower, at its default Elmadag position
+  - PlayerStart 1.4 km west of the tower and about 900 m above the ground, looking at it
   - VisibilityHeatmap (M3) centred on the marker, using it as the observer
 
 Run inside the editor: File -> Execute Python Script... -> this file.
@@ -28,19 +28,20 @@ SOLAR_TIME_HOURS = 11.0          # late morning: low enough sun for relief shadi
 DAYLIGHT_MIN_EV100 = 12.0         # auto-exposure clamp for a physically based sun
 DAYLIGHT_MAX_EV100 = 16.0
 
-# The marker sits 100 m below the origin (1900 m vs 2000 m ellipsoidal), i.e. at Z = -10000 cm.
-# Start 150 m west of it and 50 m above it, looking straight at it.
-PLAYER_START_OFFSET_CM = unreal.Vector(-15000.0, 0.0, -5000.0)
-PLAYER_START_ROTATION = unreal.Rotator(roll=0.0, pitch=-18.4, yaw=0.0)  # atan(50 / 150) ~ 18.4 deg down
+# 1.4 km west of the tower, about 900 m above its ground, looking at it.
+TOWER_GROUND_Z_M = -276.5         # world Z of the terrain at the origin, measured on the loaded tiles
+PLAYER_START_OFFSET_CM = unreal.Vector(-140000.0, 0.0, (TOWER_GROUND_Z_M + 900.0) * 100.0)
+PLAYER_START_ROTATION = unreal.Rotator(roll=0.0, pitch=-32.7, yaw=0.0)  # atan(900 / 1400)
 
-MARKER_SIZE_M = 25.0
 MATERIAL_DIR = "/Game/GeoSight/Materials"
-MARKER_MATERIAL_NAME = "M_MarkerEmissive"
-HEATMAP_MATERIAL_NAME = "M_HeatmapVertexColor"
-HEATMAP_OPACITY = 0.65
-# Unlit emissive red. Exposure is clamped to daylight (EV100 12-16), so the
-# emissive value must be in daylight luminance range (thousands of nits) to stand out.
-MARKER_EMISSIVE = unreal.LinearColor(8000.0, 300.0, 100.0, 1.0)
+HEATMAP_MATERIAL_NAME = "M_HeatmapVertexColor"   # maps: translucent, opacity = vertex alpha * HEATMAP_OPACITY
+ROUTE_MATERIAL_NAME = "M_RouteVertexColor"       # routes and area border: opaque, unlit
+TOWER_MATERIAL_NAME = "M_TowerVertexColor"       # towers: opaque, lit
+HEATMAP_OPACITY = 0.42
+# Exposure is clamped to daylight (EV100 12-16), so emissive colours need daylight
+# luminance (thousands of nits) to show as bright as the sunlit terrain.
+ROUTE_LUMINANCE = 9000.0
+TOWER_LUMINANCE = 1500.0          # lifts the shaded side of a tower a little
 
 
 def log(message):
@@ -119,33 +120,63 @@ def rebuild_material(name, build_graph):
     return material
 
 
-def build_marker_graph(material):
-    """Unlit, emissive MARKER_EMISSIVE."""
-    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
-    colour = unreal.MaterialEditingLibrary.create_material_expression(
-        material, unreal.MaterialExpressionConstant3Vector, -300, 0)
-    colour.set_editor_property("constant", MARKER_EMISSIVE)
-    unreal.MaterialEditingLibrary.connect_material_property(colour, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+def add_expression(material, expression_class, x, y, **properties):
+    expression = unreal.MaterialEditingLibrary.create_material_expression(material, expression_class, x, y)
+    for name, value in properties.items():
+        expression.set_editor_property(name, value)
+    return expression
+
+
+def connect(source, target, target_input, output=""):
+    if not unreal.MaterialEditingLibrary.connect_material_expressions(source, output, target, target_input):
+        raise RuntimeError("Could not connect {} to {}.{}".format(source.get_name(), target.get_name(), target_input))
+
+
+def add_linear_vertex_colour(material):
+    """Vertex colours are written as display (sRGB) colours; shading needs linear ones."""
+    vertex_colour = add_expression(material, unreal.MaterialExpressionVertexColor, -700, 0)
+    linear = add_expression(material, unreal.MaterialExpressionPower, -500, 0, const_exponent=2.2)
+    connect(vertex_colour, linear, "Base")
+    return vertex_colour, linear
+
+
+def add_scaled(material, source, factor, x, y, output=""):
+    product = add_expression(material, unreal.MaterialExpressionMultiply, x, y, const_b=factor)
+    connect(source, product, "A", output)
+    return product
 
 
 def build_heatmap_graph(material):
-    """Lit, two-sided, translucent; base colour = vertex colour written by AVisibilityHeatmap."""
+    """Lit, two-sided, translucent; colour and opacity come from the overlay's vertex colours."""
     material.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
     material.set_editor_property("two_sided", True)
     material.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_SURFACE)
-    vertex_colour = unreal.MaterialEditingLibrary.create_material_expression(
-        material, unreal.MaterialExpressionVertexColor, -300, 0)
-    unreal.MaterialEditingLibrary.connect_material_property(vertex_colour, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    opacity = unreal.MaterialEditingLibrary.create_material_expression(
-        material, unreal.MaterialExpressionConstant, -300, 200)
-    opacity.set_editor_property("r", HEATMAP_OPACITY)
+    vertex_colour, linear = add_linear_vertex_colour(material)
+    unreal.MaterialEditingLibrary.connect_material_property(linear, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    opacity = add_scaled(material, vertex_colour, HEATMAP_OPACITY, -300, 200, output="A")
     unreal.MaterialEditingLibrary.connect_material_property(opacity, "", unreal.MaterialProperty.MP_OPACITY)
 
-def spawn_marker(actor_subsystem, marker_material):
+
+def build_route_graph(material):
+    """Unlit, two-sided, opaque: the same strong colour from every side and in every light."""
+    material.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    material.set_editor_property("two_sided", True)
+    _, linear = add_linear_vertex_colour(material)
+    emissive = add_scaled(material, linear, ROUTE_LUMINANCE, -300, 0)
+    unreal.MaterialEditingLibrary.connect_material_property(emissive, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+
+def build_tower_graph(material):
+    """Lit, with a little of its own light so the shaded side keeps its colour."""
+    _, linear = add_linear_vertex_colour(material)
+    unreal.MaterialEditingLibrary.connect_material_property(linear, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    emissive = add_scaled(material, linear, TOWER_LUMINANCE, -300, 200)
+    unreal.MaterialEditingLibrary.connect_material_property(emissive, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+
+
+def spawn_marker(actor_subsystem, tower_material):
     marker = spawn(actor_subsystem, unreal.GeoAnchoredMarker, "GeoAnchoredMarker_Elmadag")
-    marker.set_editor_property("marker_size_meters", MARKER_SIZE_M)
-    mesh = marker.get_component_by_class(unreal.StaticMeshComponent)
-    mesh.set_material(0, marker_material)
+    marker.get_component_by_class(unreal.ObservationTowerComponent).set_material(0, tower_material)
     return marker
 
 
@@ -157,23 +188,24 @@ def spawn_heatmap(actor_subsystem, observer, heatmap_material):
     return heatmap
 
 
-def spawn_planner(actor_subsystem, heatmap_material, site_material):
+def spawn_planner(actor_subsystem, heatmap_material, tower_material):
     """Observer placement over the same area; press "Optimise Observers" once the terrain is loaded."""
     planner = spawn(actor_subsystem, unreal.ObserverPlacementPlanner, "ObserverPlacementPlanner_Elmadag")
     planner.set_editor_property("heatmap_material", heatmap_material)
-    planner.set_editor_property("chosen_site_material", site_material)
+    planner.set_editor_property("tower_material", tower_material)
     return planner
 
 
-def spawn_route_planner(actor_subsystem, observer, route_material):
+def spawn_route_planner(actor_subsystem, observer, heatmap_material, route_material):
     """Least-visible route across the massif, watched by the marker; press "Plan Route" once the terrain is loaded."""
     route = spawn(actor_subsystem, unreal.RoutePlanner, "RoutePlanner_Elmadag")
     route.set_editor_property("observers", [observer])
     route.set_editor_property("route_material", route_material)
+    route.set_editor_property("exposure_material", heatmap_material)
     return route
 
 
-def spawn_scenario_comparer(actor_subsystem, observer, overlay_material):
+def spawn_scenario_comparer(actor_subsystem, observer, overlay_material, route_material):
     """What-if A/B comparison; both scenarios start with the marker, Play mode adds posts to B."""
     comparer = spawn(actor_subsystem, unreal.ScenarioComparer, "ScenarioComparer_Elmadag")
     for name in ("scenario_a", "scenario_b"):
@@ -181,6 +213,7 @@ def spawn_scenario_comparer(actor_subsystem, observer, overlay_material):
         scenario.set_editor_property("observers", [observer])
         comparer.set_editor_property(name, scenario)
     comparer.set_editor_property("overlay_material", overlay_material)
+    comparer.set_editor_property("route_material", route_material)
     return comparer
 
 
@@ -214,13 +247,14 @@ def main():
     sun.set_editor_property("solar_time", SOLAR_TIME_HOURS)
     sun.update_sun()
     add_exposure_volume(actor_subsystem)
-    marker_material = rebuild_material(MARKER_MATERIAL_NAME, build_marker_graph)
+    tower_material = rebuild_material(TOWER_MATERIAL_NAME, build_tower_graph)
+    route_material = rebuild_material(ROUTE_MATERIAL_NAME, build_route_graph)
     heatmap_material = rebuild_material(HEATMAP_MATERIAL_NAME, build_heatmap_graph)
-    marker = spawn_marker(actor_subsystem, marker_material)
+    marker = spawn_marker(actor_subsystem, tower_material)
     spawn_heatmap(actor_subsystem, marker, heatmap_material)
-    spawn_planner(actor_subsystem, heatmap_material, marker_material)
-    spawn_route_planner(actor_subsystem, marker, heatmap_material)
-    spawn_scenario_comparer(actor_subsystem, marker, heatmap_material)
+    spawn_planner(actor_subsystem, heatmap_material, tower_material)
+    spawn_route_planner(actor_subsystem, marker, heatmap_material, route_material)
+    spawn_scenario_comparer(actor_subsystem, marker, heatmap_material, route_material)
     spawn(actor_subsystem, unreal.PlayerStart, "PlayerStart", PLAYER_START_OFFSET_CM, PLAYER_START_ROTATION)
 
     if not level_subsystem.save_current_level():

@@ -85,14 +85,15 @@ def step_wait_for_terrain():
     else:
         state["load_stable_since"] = None
     if now - state["load_start"] > LOAD_TIMEOUT_S:
-        results["terrain_load_seconds"] = "timeout at {:.0f} %".format(progress)
-        log("terrain load timed out at {:.0f} %".format(progress))
-        return None
+        # Numbers and pictures without terrain would be wrong: stop instead of going on.
+        raise RuntimeError("terrain load timed out at {:.0f} % (no network, or the window was minimised?)".format(progress))
     return "again"
 
 
 def step_heatmap():
     heatmap = actors["heatmap"]
+    tower = actors["tower"].get_actor_location()
+    results["tower_ground_m"] = [round(v / 100.0, 1) for v in (tower.x, tower.y, tower.z)]  # snapped to the terrain
     wall = press(heatmap, "ComputeHeatmap")
     results["heatmap"] = dict(props(heatmap, ["last_compute_milliseconds", "last_mean_probability", "last_max_standard_error", "last_terrain_misses"]), wall_ms=wall)
     log("heatmap " + str(results["heatmap"]))
@@ -136,6 +137,7 @@ def step_compare():
         comparer.set_editor_property("scenario_b", scenario_b)
     fields = ["coverage_a_percent", "coverage_b_percent", "route_a_length_meters", "route_b_length_meters",
               "route_a_exposed_meters", "route_b_exposed_meters", "rows_estimated", "compute_milliseconds", "terrain_misses"]
+    comparer.call_method("ShowDifference")
     wall_first = press(comparer, "CompareScenarios")
     first = props(comparer.get_editor_property("summary"), fields)  # copy the values now
     wall_again = press(comparer, "CompareScenarios")  # nothing changed: everything comes from the cache
@@ -200,11 +202,12 @@ def main():
     if not os.path.isdir(OUTPUT_DIR):
         os.makedirs(OUTPUT_DIR)
     actors["terrain"] = find("Cesium World Terrain")
+    actors["tower"] = find("GeoAnchoredMarker_Elmadag")
     actors["heatmap"] = find("VisibilityHeatmap_Elmadag")
     actors["planner"] = find("ObserverPlacementPlanner_Elmadag")
     actors["route"] = find("RoutePlanner_Elmadag")
     actors["comparer"] = find("ScenarioComparer_Elmadag")
-    aim((-1700.0, -1700.0, 1100.0), (0.0, 0.0, -150.0))  # one view for every shot: no re-streaming between them
+    aim((-1300.0, -1300.0, 700.0), (0.0, 0.0, -330.0))  # one view for every shot: no re-streaming between them
 
     steps.extend([
         step_wait_for_terrain,
