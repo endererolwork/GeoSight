@@ -15,7 +15,8 @@ public class GeoSightTests : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
-			"GeoSightCore"
+			"GeoSightCore",
+			"Json"
 		});
 	}
 }

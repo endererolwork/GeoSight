@@ -28,6 +28,9 @@ namespace GeoSight::Geo
 		/** X = longitude, Y = latitude (degrees) -> world X, Y in metres (Unreal cm / 100). */
 		FVector2D ToWorldMeters(const FVector2D& LongitudeLatitude) const;
 
+		/** World position in metres (Unreal cm / 100) -> X = longitude, Y = latitude (degrees, WGS84). */
+		FVector2D ToLongitudeLatitude(const FVector& WorldMeters) const;
+
 	private:
 		explicit FGeoreferenceConverter(const ACesiumGeoreference& InGeoreference) : Georeference(&InGeoreference) {}
 

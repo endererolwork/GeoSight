@@ -3,11 +3,11 @@
 #include "Terrain/AreaStreamingComponent.h"
 
 #include "CesiumCamera.h"
+#include "GeoSight.h"
 #include "CesiumCameraManager.h"
 
 namespace
 {
-	constexpr double CentimetersPerMeter = 100.0;
 	constexpr double FieldOfViewDegrees = 60.0;
 	constexpr double Margin = 1.1;
 }

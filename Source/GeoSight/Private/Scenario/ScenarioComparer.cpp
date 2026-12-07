@@ -3,6 +3,8 @@
 #include "Scenario/ScenarioComparer.h"
 
 #include "Engine/World.h"
+#include "Export/GeoJsonFile.h"
+#include "Export/GeoJsonWriter.h"
 #include "Geo/GeoreferenceConverter.h"
 #include "GeoSight.h"
 #include "HAL/PlatformTime.h"
@@ -24,7 +26,6 @@ using namespace GeoSight;
 
 namespace
 {
-	constexpr double CentimetersPerMeter = 100.0;
 	constexpr double AreaFrameWidthMeters = 8.0;
 	constexpr double RouteBWidthFactor = 0.45;
 	constexpr double TerrainChangeToleranceMeters = 2.0;
@@ -131,6 +132,8 @@ void AScenarioComparer::CompareScenarios()
 	LastSeenB = ResultB.SeenProbability;
 	LastRouteA = ResultA.Route.Evaluation.PointsMeters;
 	LastRouteB = ResultB.Route.Evaluation.PointsMeters;
+	LastObserversA = ObserverPositionsMeters(ScenarioA);
+	LastObserversB = ObserverPositionsMeters(ScenarioB);
 	LastObserverSignature = ObserverSignature();
 	Redraw();
 
@@ -421,4 +424,82 @@ uint32 AScenarioComparer::ObserverSignature() const
 		Hash = HashCombine(Hash, GetTypeHash(WhatIf->Observers.Num()));
 	}
 	return Hash;
+}
+
+void AScenarioComparer::ExportGeoJson()
+{
+	const TOptional<Geo::FGeoreferenceConverter> Converter = Geo::FGeoreferenceConverter::ForWorldOf(*this);
+	if (!Converter || !LastGrid.IsSet() || !RuntimeA.DrapeHeights || !RuntimeB.DrapeHeights)
+	{
+		UE_LOG(LogGeoSight, Warning, TEXT("%s: nothing to export. Run Compare Scenarios first (the level needs a CesiumGeoreference)."), *GetName());
+		return;
+	}
+
+	Export::FGeoJsonFeatureCollection Collection;
+
+	// Observers, with the share of the area each one sees on its own (rows are already cached).
+	const auto AddObservers = [&](const TCHAR* Scenario, const FWhatIfScenario& WhatIf, FScenarioRuntime& Runtime,
+		const TArray<FVector2D>& Positions, double ScenarioCoveragePercent)
+	{
+		for (int32 Index = 0; Index < Positions.Num(); ++Index)
+		{
+			const FVector2D& Position = Positions[Index];
+			const TArray<double>& Row = Runtime.Cache->GetRow(Position);
+			double Coverage = 0.0;
+			for (const double Probability : Row)
+			{
+				Coverage += Probability / FMath::Max(1, Row.Num());
+			}
+			const FVector Ground(Position, Runtime.DrapeHeights->HeightAt(Position.X, Position.Y));
+			Collection.AddPoint(Converter->ToLongitudeLatitude(Ground), Export::FGeoJsonProperties()
+				.Add(TEXT("kind"), TEXT("observer"))
+				.Add(TEXT("scenario"), Scenario)
+				.Add(TEXT("scenario_name"), WhatIf.Name)
+				.Add(TEXT("name"), FString::Printf(TEXT("%s observer %d"), Scenario, Index + 1))
+				.Add(TEXT("coverage_percent"), Coverage * 100.0)
+				.Add(TEXT("scenario_coverage_percent"), ScenarioCoveragePercent)
+				.Add(TEXT("ground_height_m"), Ground.Z));
+		}
+	};
+	AddObservers(TEXT("A"), ScenarioA, RuntimeA, LastObserversA, Summary.CoverageAPercent);
+	AddObservers(TEXT("B"), ScenarioB, RuntimeB, LastObserversB, Summary.CoverageBPercent);
+
+	const auto AddRoute = [&](const TCHAR* Scenario, const TArray<FVector>& PointsMeters, double LengthMeters, double ExposedMeters, double ExposureWeight)
+	{
+		TArray<FVector2D> LongitudeLatitude;
+		for (const FVector& Point : PointsMeters)
+		{
+			LongitudeLatitude.Add(Converter->ToLongitudeLatitude(Point));
+		}
+		Collection.AddLineString(LongitudeLatitude, Export::FGeoJsonProperties()
+			.Add(TEXT("kind"), TEXT("least_visible_route"))
+			.Add(TEXT("scenario"), Scenario)
+			.Add(TEXT("length_m"), LengthMeters)
+			.Add(TEXT("exposed_m"), ExposedMeters)
+			.Add(TEXT("exposure_weight"), ExposureWeight));
+	};
+	AddRoute(TEXT("A"), LastRouteA, Summary.RouteALengthMeters, Summary.RouteAExposedMeters, ScenarioA.ExposureWeight);
+	AddRoute(TEXT("B"), LastRouteB, Summary.RouteBLengthMeters, Summary.RouteBExposedMeters, ScenarioB.ExposureWeight);
+
+	if (bExportMapCells)
+	{
+		Collection.AddGridCells(*LastGrid,
+			[&](const FVector2D& Meters)
+			{
+				return Converter->ToLongitudeLatitude(FVector(Meters, GetActorLocation().Z / CentimetersPerMeter));
+			},
+			[&](int32 Cell)
+			{
+				const double A = LastSeenA.IsValidIndex(Cell) ? LastSeenA[Cell] : 0.0;
+				const double B = LastSeenB.IsValidIndex(Cell) ? LastSeenB[Cell] : 0.0;
+				return Export::FGeoJsonProperties()
+					.Add(TEXT("kind"), TEXT("map_cell"))
+					.Add(TEXT("cell"), Cell)
+					.Add(TEXT("probability_a"), A)
+					.Add(TEXT("probability_b"), B)
+					.Add(TEXT("difference"), B - A);
+			});
+	}
+
+	Export::FGeoJsonFile::Save(Collection, GetName());
 }

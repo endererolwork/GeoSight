@@ -5,6 +5,9 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Export/GeoJsonFile.h"
+#include "Export/GeoJsonWriter.h"
+#include "Geo/GeoreferenceConverter.h"
 #include "GeoSight.h"
 #include "Grid/AreaGrid.h"
 #include "HAL/PlatformTime.h"
@@ -26,7 +29,6 @@ using namespace GeoSight;
 
 namespace
 {
-	constexpr double CentimetersPerMeter = 100.0;
 	constexpr double MarkerDiameterMeters = 8.0;
 	constexpr double CandidateMarkerHeightMeters = 10.0;
 
@@ -105,6 +107,11 @@ void AObserverPlacementPlanner::OptimiseObservers()
 		: static_cast<const Placement::IObserverPlacementStrategy&>(Greedy);
 
 	const Placement::FPlacementResult Result = Strategy.Place(Objective, ObserverCount);
+	LastSiteCoveragePercent.Reset();
+	for (const int32 Site : Result.Sites)
+	{
+		LastSiteCoveragePercent.Add(Objective.EvaluateFraction({Site}) * 100.0);
+	}
 	LastOptimiseMilliseconds = (FPlatformTime::Seconds() - OptimiseStart) * 1000.0;
 	LastCoveragePercent = Result.CoverageFraction * 100.0;
 	LastGreedyCoveragePercent = bRefineWithAnnealing
@@ -113,8 +120,10 @@ void AObserverPlacementPlanner::OptimiseObservers()
 	LastCandidateCount = Sites.Num();
 
 	// Display: combined coverage overlay.
+	LastGrid = AreaGrid;
+	LastCombinedProbability = Objective.CombinedProbability(Result.Sites);
 	TArray<Visibility::FCellVisibility> Combined;
-	for (const double Probability : Objective.CombinedProbability(Result.Sites))
+	for (const double Probability : LastCombinedProbability)
 	{
 		Combined.Add(Visibility::FCellVisibility{Probability, 0.0});
 	}
@@ -165,10 +174,52 @@ void AObserverPlacementPlanner::ClearPlan()
 	ChosenSiteTowers->ClearAllMeshSections();
 	CandidateSiteMarkers->ClearInstances();
 	LastChosenSites.Reset();
+	LastSiteCoveragePercent.Reset();
+	LastGrid.Reset();
+	LastCombinedProbability.Reset();
 	LastCoveragePercent = 0.0;
 	LastGreedyCoveragePercent = 0.0;
 	LastCandidateCount = 0;
 	LastCoverageMatrixMilliseconds = 0.0;
 	LastOptimiseMilliseconds = 0.0;
 	LastTerrainMisses = 0;
+}
+
+void AObserverPlacementPlanner::ExportGeoJson()
+{
+	const TOptional<Geo::FGeoreferenceConverter> Converter = Geo::FGeoreferenceConverter::ForWorldOf(*this);
+	if (!Converter || !LastGrid.IsSet())
+	{
+		UE_LOG(LogGeoSight, Warning, TEXT("%s: nothing to export. Run Optimise Observers first (the level needs a CesiumGeoreference)."), *GetName());
+		return;
+	}
+
+	Export::FGeoJsonFeatureCollection Collection;
+	for (int32 Rank = 0; Rank < LastChosenSites.Num(); ++Rank)
+	{
+		const FVector GroundMeters = LastChosenSites[Rank] / CentimetersPerMeter;
+		Collection.AddPoint(Converter->ToLongitudeLatitude(GroundMeters), Export::FGeoJsonProperties()
+			.Add(TEXT("kind"), TEXT("observer"))
+			.Add(TEXT("name"), FString::Printf(TEXT("Observer %d"), Rank + 1))
+			.Add(TEXT("pick_order"), Rank + 1)
+			.Add(TEXT("coverage_percent"), LastSiteCoveragePercent.IsValidIndex(Rank) ? LastSiteCoveragePercent[Rank] : 0.0)
+			.Add(TEXT("combined_coverage_percent"), LastCoveragePercent)
+			.Add(TEXT("ground_height_m"), GroundMeters.Z));
+	}
+
+	if (bExportCoverageCells)
+	{
+		const double CellZ = GetActorLocation().Z / CentimetersPerMeter;
+		Collection.AddGridCells(*LastGrid,
+			[&](const FVector2D& Meters) { return Converter->ToLongitudeLatitude(FVector(Meters, CellZ)); },
+			[&](int32 Cell)
+			{
+				return Export::FGeoJsonProperties()
+					.Add(TEXT("kind"), TEXT("coverage_cell"))
+					.Add(TEXT("cell"), Cell)
+					.Add(TEXT("probability"), LastCombinedProbability.IsValidIndex(Cell) ? LastCombinedProbability[Cell] : 0.0);
+			});
+	}
+
+	Export::FGeoJsonFile::Save(Collection, GetName());
 }

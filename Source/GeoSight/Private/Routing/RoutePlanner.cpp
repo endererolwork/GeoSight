@@ -3,6 +3,8 @@
 #include "Routing/RoutePlanner.h"
 
 #include "Engine/World.h"
+#include "Export/GeoJsonFile.h"
+#include "Export/GeoJsonWriter.h"
 #include "Geo/GeoreferenceConverter.h"
 #include "GeoSight.h"
 #include "Grid/AreaGrid.h"
@@ -24,7 +26,6 @@ using namespace GeoSight;
 
 namespace
 {
-	constexpr double CentimetersPerMeter = 100.0;
 
 	UProceduralMeshComponent* CreateOverlay(AActor& Owner, const TCHAR* Name)
 	{
@@ -122,6 +123,15 @@ void ARoutePlanner::PlanRoute()
 	LastShortestLengthMeters = Reference.Evaluation.LengthMeters;
 	LastShortestExposedMeters = Reference.Evaluation.ExposedMeters;
 	LastTerrainMisses = VisibilityModel.GetHeightField().GetMissCount();
+	LastGrid = AreaGrid;
+	LastExposure = Exposure;
+	LastRoutePoints = Plan.Path.bFound ? Plan.Evaluation.PointsMeters : TArray<FVector>();
+	LastShortestPoints = Reference.Path.bFound ? Reference.Evaluation.PointsMeters : TArray<FVector>();
+	LastObserverPoints.Reset();
+	for (const FVector2D& Observer : ObserversMeters)
+	{
+		LastObserverPoints.Add(FVector(Observer, VisibilityModel.GetHeightField().HeightAt(Observer.X, Observer.Y)));
+	}
 
 	// 3. Display: plain, strong line colours; the field below carries the exposure.
 	const auto DrawLine = [&](UProceduralMeshComponent& Mesh, const Routing::FRouteEvaluation& Route, const FColor& Color, double WidthMeters, double LiftMeters)
@@ -183,4 +193,71 @@ void ARoutePlanner::ClearRoute()
 	LastSearchMilliseconds = 0.0;
 	LastExpandedNodes = 0;
 	LastTerrainMisses = 0;
+	LastGrid.Reset();
+	LastExposure.Reset();
+	LastRoutePoints.Reset();
+	LastShortestPoints.Reset();
+	LastObserverPoints.Reset();
+}
+
+void ARoutePlanner::ExportGeoJson()
+{
+	const TOptional<Geo::FGeoreferenceConverter> Converter = Geo::FGeoreferenceConverter::ForWorldOf(*this);
+	if (!Converter || !LastGrid.IsSet())
+	{
+		UE_LOG(LogGeoSight, Warning, TEXT("%s: nothing to export. Run Plan Route first (the level needs a CesiumGeoreference)."), *GetName());
+		return;
+	}
+
+	const auto ToLongitudeLatitude = [&](TConstArrayView<FVector> PointsMeters)
+	{
+		TArray<FVector2D> Out;
+		for (const FVector& Point : PointsMeters)
+		{
+			Out.Add(Converter->ToLongitudeLatitude(Point));
+		}
+		return Out;
+	};
+
+	Export::FGeoJsonFeatureCollection Collection;
+	Collection.AddLineString(ToLongitudeLatitude(LastRoutePoints), Export::FGeoJsonProperties()
+		.Add(TEXT("kind"), TEXT("least_visible_route"))
+		.Add(TEXT("length_m"), LastLengthMeters)
+		.Add(TEXT("exposed_m"), LastExposedMeters)
+		.Add(TEXT("max_exposure_percent"), LastMaxExposurePercent)
+		.Add(TEXT("exposure_weight"), ExposureWeight));
+	Collection.AddLineString(ToLongitudeLatitude(LastShortestPoints), Export::FGeoJsonProperties()
+		.Add(TEXT("kind"), TEXT("shortest_route"))
+		.Add(TEXT("length_m"), LastShortestLengthMeters)
+		.Add(TEXT("exposed_m"), LastShortestExposedMeters));
+
+	double MeanExposure = 0.0;
+	for (const double Value : LastExposure)
+	{
+		MeanExposure += Value / FMath::Max(1, LastExposure.Num());
+	}
+	for (int32 Index = 0; Index < LastObserverPoints.Num(); ++Index)
+	{
+		Collection.AddPoint(Converter->ToLongitudeLatitude(LastObserverPoints[Index]), Export::FGeoJsonProperties()
+			.Add(TEXT("kind"), TEXT("observer"))
+			.Add(TEXT("name"), FString::Printf(TEXT("Observer %d"), Index + 1))
+			.Add(TEXT("combined_coverage_percent"), MeanExposure * 100.0)
+			.Add(TEXT("ground_height_m"), LastObserverPoints[Index].Z));
+	}
+
+	if (bExportExposureCells)
+	{
+		const double CellZ = LastObserverPoints.Num() > 0 ? LastObserverPoints[0].Z : 0.0;
+		Collection.AddGridCells(*LastGrid,
+			[&](const FVector2D& Meters) { return Converter->ToLongitudeLatitude(FVector(Meters, CellZ)); },
+			[&](int32 Cell)
+			{
+				return Export::FGeoJsonProperties()
+					.Add(TEXT("kind"), TEXT("exposure_cell"))
+					.Add(TEXT("cell"), Cell)
+					.Add(TEXT("probability"), LastExposure.IsValidIndex(Cell) ? LastExposure[Cell] : 0.0);
+			});
+	}
+
+	Export::FGeoJsonFile::Save(Collection, GetName());
 }

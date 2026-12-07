@@ -15,11 +15,6 @@
 
 using namespace GeoSight;
 
-namespace
-{
-	constexpr double CentimetersPerMeter = 100.0;
-}
-
 AVisibilityHeatmap::AVisibilityHeatmap()
 {
 	PrimaryActorTick.bCanEverTick = false;

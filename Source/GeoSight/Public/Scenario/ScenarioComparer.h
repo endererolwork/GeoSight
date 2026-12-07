@@ -118,6 +118,10 @@ public:
 	UFUNCTION(CallInEditor, Category = "GeoSight")
 	void ClearComparison();
 
+	/** Writes the last comparison to Saved/Exports/<name>.geojson: observers (Point), routes (LineString) and, optionally, map cells (Polygon). */
+	UFUNCTION(CallInEditor, Category = "GeoSight", meta = (DisplayName = "Export GeoJSON"))
+	void ExportGeoJson();
+
 	// --- What-if editing (used by the Play-mode panel) -----------------
 
 	void AddObserver(bool bScenarioB, AActor* Observer);
@@ -242,6 +246,12 @@ private:
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Display", meta = (ClampMin = "0", EditCondition = "bCompareWhenTerrainLoads"))
 	int32 MaxTerrainRetries = 10;
 
+	// --- Export ---------------------------------------------------------
+
+	/** Also export every grid cell as a Polygon with the probability of being seen in A and in B. */
+	UPROPERTY(EditAnywhere, Category = "GeoSight|Export")
+	bool bExportMapCells = true;
+
 	// --- Last run (read-only) -------------------------------------------
 
 	UPROPERTY(VisibleAnywhere, Category = "GeoSight|Last Run", meta = (ShowOnlyInnerProperties))
@@ -276,6 +286,8 @@ private:
 	TArray<double> LastSeenB;
 	TArray<FVector> LastRouteA;
 	TArray<FVector> LastRouteB;
+	TArray<FVector2D> LastObserversA;
+	TArray<FVector2D> LastObserversB;
 	TOptional<GeoSight::Grid::FAreaGrid> LastGrid;
 
 	uint32 LastObserverSignature = 0;

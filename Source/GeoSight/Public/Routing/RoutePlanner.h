@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Grid/AreaGrid.h"
 #include "Visibility/VisibilityModelSettings.h"
 #include "RoutePlanner.generated.h"
 
@@ -36,6 +37,10 @@ public:
 
 	UFUNCTION(CallInEditor, Category = "GeoSight")
 	void ClearRoute();
+
+	/** Writes the last plan to Saved/Exports/<name>.geojson: routes (LineString), observers (Point) and, optionally, exposure cells (Polygon). */
+	UFUNCTION(CallInEditor, Category = "GeoSight", meta = (DisplayName = "Export GeoJSON"))
+	void ExportGeoJson();
 
 private:
 	// --- Route ----------------------------------------------------------
@@ -102,6 +107,12 @@ private:
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Display", meta = (ClampMin = "0.0", Units = "Meters"))
 	double HoverMeters = 4.0;
 
+	// --- Export ---------------------------------------------------------
+
+	/** Also export every grid cell as a Polygon with its exposure probability. */
+	UPROPERTY(EditAnywhere, Category = "GeoSight|Export")
+	bool bExportExposureCells = true;
+
 	// --- Last run (read-only) -------------------------------------------
 
 	UPROPERTY(VisibleAnywhere, Category = "GeoSight|Last Run")
@@ -150,4 +161,12 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "GeoSight|Components")
 	TObjectPtr<UProceduralMeshComponent> ExposureMesh;
+
+	// --- Transient state ------------------------------------------------
+
+	TOptional<GeoSight::Grid::FAreaGrid> LastGrid;
+	TArray<double> LastExposure;
+	TArray<FVector> LastRoutePoints;     // world metres
+	TArray<FVector> LastShortestPoints;  // world metres
+	TArray<FVector> LastObserverPoints;  // world metres
 };

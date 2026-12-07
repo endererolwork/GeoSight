@@ -50,4 +50,9 @@ namespace GeoSight::Geo
 		const FVector Unreal = Georeference->TransformLongitudeLatitudeHeightPositionToUnreal(FVector(LongitudeLatitude, 0.0));
 		return FVector2D(Unreal) / CentimetersPerMeter;
 	}
+
+	FVector2D FGeoreferenceConverter::ToLongitudeLatitude(const FVector& WorldMeters) const
+	{
+		return FVector2D(Georeference->TransformUnrealPositionToLongitudeLatitudeHeight(WorldMeters * CentimetersPerMeter));
+	}
 }

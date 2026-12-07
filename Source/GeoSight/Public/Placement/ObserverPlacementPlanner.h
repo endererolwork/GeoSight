@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Grid/AreaGrid.h"
 #include "Visibility/VisibilityModelSettings.h"
 #include "ObserverPlacementPlanner.generated.h"
 
@@ -40,6 +41,10 @@ public:
 
 	UFUNCTION(CallInEditor, Category = "GeoSight")
 	void ClearPlan();
+
+	/** Writes the last plan to Saved/Exports/<name>.geojson: chosen sites (Point) and, optionally, coverage cells (Polygon). */
+	UFUNCTION(CallInEditor, Category = "GeoSight", meta = (DisplayName = "Export GeoJSON"))
+	void ExportGeoJson();
 
 private:
 	// --- Area -----------------------------------------------------------
@@ -94,6 +99,12 @@ private:
 	UPROPERTY(EditAnywhere, Category = "GeoSight|Display", meta = (ClampMin = "0.1", UIMax = "10.0"))
 	double TowerScale = 6.0;
 
+	// --- Export ---------------------------------------------------------
+
+	/** Also export every grid cell as a Polygon with its coverage probability. */
+	UPROPERTY(EditAnywhere, Category = "GeoSight|Export")
+	bool bExportCoverageCells = true;
+
 	// --- Last run (read-only) -------------------------------------------
 
 	/** Share of the area seen by at least one chosen observer (expected value). */
@@ -110,6 +121,10 @@ private:
 	/** World locations of the chosen sites, in pick order. */
 	UPROPERTY(VisibleAnywhere, Category = "GeoSight|Last Run")
 	TArray<FVector> LastChosenSites;
+
+	/** Share of the area each chosen site sees on its own, in pick order. */
+	UPROPERTY(VisibleAnywhere, Category = "GeoSight|Last Run")
+	TArray<double> LastSiteCoveragePercent;
 
 	UPROPERTY(VisibleAnywhere, Category = "GeoSight|Last Run", meta = (Units = "Milliseconds"))
 	double LastCoverageMatrixMilliseconds = 0.0;
@@ -131,4 +146,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "GeoSight|Components")
 	TObjectPtr<UInstancedStaticMeshComponent> CandidateSiteMarkers;
+
+	// --- Transient state ------------------------------------------------
+
+	TOptional<GeoSight::Grid::FAreaGrid> LastGrid;
+	TArray<double> LastCombinedProbability;
 };

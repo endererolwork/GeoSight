@@ -4,13 +4,13 @@
 
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GeoSight.h"
 #include "Terrain/WorldHeightField.h"
 
 using namespace GeoSight;
 
 namespace
 {
-	constexpr double CentimetersPerMeter = 100.0;
 	constexpr float CheckIntervalSeconds = 1.0f;
 	constexpr double ToleranceMeters = 0.1;
 }
