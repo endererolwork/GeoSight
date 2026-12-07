@@ -6,6 +6,7 @@
 #include "Detection/LogisticDetectionModel.h"
 #include "Sampling/StratifiedCellSampler.h"
 #include "Terrain/WorldHeightField.h"
+#include "Visibility/EarthCurvatureLineOfSightQuery.h"
 #include "Visibility/MonteCarloVisibilityEstimator.h"
 #include "Visibility/WorldLineOfSightQuery.h"
 
@@ -34,6 +35,7 @@ namespace GeoSight::Visibility
 		// Declaration order is construction order: the estimator refers to all of these.
 		Terrain::FWorldHeightField HeightField;
 		FWorldLineOfSightQuery LineOfSight;
+		FEarthCurvatureLineOfSightQuery BentLineOfSight;  // refraction only: Cesium terrain is already curved
 		Sampling::FStratifiedCellSampler Sampler;
 		Detection::FLogisticDetectionModel DetectionModel;
 		FMonteCarloVisibilityEstimator Estimator;

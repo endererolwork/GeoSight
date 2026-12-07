@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Visibility/EarthCurvatureLineOfSightQuery.h"
 #include "Visibility/MonteCarloVisibilityEstimator.h"
 #include "Visualization/TowerMeshBuilder.h"
 #include "VisibilityModelSettings.generated.h"
@@ -53,5 +54,21 @@ struct GEOSIGHT_API FVisibilityModelSettings
 	UPROPERTY(EditAnywhere, Category = "Monte Carlo", AdvancedDisplay)
 	bool bParallelTraces = false;
 
+	/**
+	 * Bend sight lines by atmospheric refraction (they follow the Earth a little,
+	 * so slightly more is seen far away). Only refraction: the Cesium terrain is
+	 * already a curved globe in the level, so curvature is in the geometry and is
+	 * not added a second time. See FEarthCurvatureModel.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Earth")
+	bool bAtmosphericRefraction = false;
+
+	/** k of the effective Earth radius R / (1 - k); 0.13 is the standard atmosphere. */
+	UPROPERTY(EditAnywhere, Category = "Earth", meta = (ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bAtmosphericRefraction"))
+	double RefractionCoefficient = GeoSight::Visibility::FEarthCurvatureModel::StandardRefractionCoefficient;
+
 	GeoSight::Visibility::FMonteCarloSettings ToMonteCarloSettings() const;
+
+	/** The bend for traces against the (already curved) Cesium terrain. */
+	GeoSight::Visibility::FEarthCurvatureModel ToEarthCurvatureModel() const;
 };

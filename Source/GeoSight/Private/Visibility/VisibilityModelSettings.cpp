@@ -12,3 +12,10 @@ GeoSight::Visibility::FMonteCarloSettings FVisibilityModelSettings::ToMonteCarlo
 	Settings.bParallel = bParallelTraces;
 	return Settings;
 }
+
+GeoSight::Visibility::FEarthCurvatureModel FVisibilityModelSettings::ToEarthCurvatureModel() const
+{
+	return bAtmosphericRefraction
+		? GeoSight::Visibility::FEarthCurvatureModel::ForCurvedTerrain(RefractionCoefficient)
+		: GeoSight::Visibility::FEarthCurvatureModel::None();
+}

@@ -9,8 +9,9 @@ namespace GeoSight::Visibility
 	FWorldVisibilityModel::FWorldVisibilityModel(const UWorld& World, const FVisibilityModelSettings& InSettings, TArray<const AActor*> IgnoredActors)
 		: HeightField(World, Terrain::FWorldHeightField::FSettings{}, IgnoredActors)
 		, LineOfSight(World, ECC_Visibility, IgnoredActors)
+		, BentLineOfSight(LineOfSight, InSettings.ToEarthCurvatureModel())
 		, DetectionModel(InSettings.DetectionHalfRangeMeters, InSettings.DetectionFalloffMeters)
-		, Estimator(LineOfSight, HeightField, Sampler, DetectionModel)
+		, Estimator(BentLineOfSight, HeightField, Sampler, DetectionModel)
 		, Settings(InSettings.ToMonteCarloSettings())
 	{
 	}
