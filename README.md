@@ -14,7 +14,9 @@ GeoSight is a decision-support tool for defence planning on real terrain. It str
 - **Observer placement.** Lazy greedy on a submodular coverage objective, refined by simulated annealing. Three towers cover 91.7 % of the test area.
 - **Least-visible route.** A\* on exposure and slope: 106 m in sight, against 2,148 m on the shortest path.
 - **Live what-if.** Click to add or remove towers. Only the towers that changed are re-estimated, so one new tower takes about 0.1 s.
-- **Tested core.** The algorithms are plain C++ with no engine objects, covered by 51 tests and 3 benchmarks.
+- **Earth curvature and refraction.** Long sight lines can bend with the standard k = 0.13 effective Earth radius, as a decorator over any line-of-sight query, without counting curvature twice on Cesium terrain.
+- **GIS export.** One button writes observers, routes and map cells as GeoJSON for QGIS or geojson.io.
+- **Tested core.** The algorithms are plain C++ with no engine objects, covered by 60 tests and 3 benchmarks.
 
 | Probability of being seen from one tower | Three towers placed by the optimiser |
 |---|---|
@@ -45,12 +47,13 @@ flowchart LR
     G[FGeoreferenceConverter]
   end
   subgraph Core["GeoSightCore (plain C++, no UObjects)"]
-    T[IHeightField · ILineOfSightQuery]
+    T[IHeightField · ILineOfSightQuery<br/>FEarthCurvatureLineOfSightQuery]
     V[FMonteCarloVisibilityEstimator<br/>ICellSampler · IDetectionModel]
     P[FCoverageObjective<br/>IObserverPlacementStrategy: greedy, annealing, exhaustive]
     R[IPathfinder: FAStarPathfinder<br/>IRouteCostModel · FGridRouteGraph]
     S[FVisibilityRowCache · FScenarioEvaluator]
     Z[FHeatmapMeshBuilder · FRouteRibbonBuilder<br/>FTowerMeshBuilder · IColorMap]
+    X[FGeoJsonFeatureCollection]
   end
   Cesium[(Cesium tiles<br/>+ colliders)]
   A1 & A2 & A3 & A4 --> W
@@ -62,6 +65,7 @@ flowchart LR
   W -->|implements| T
   W --> Cesium
   A1 & A2 & A3 & A4 --> Z
+  A2 & A3 & A4 --> X
   V --> T
   P --> V
   R --> V
@@ -71,7 +75,7 @@ flowchart LR
 
 How SOLID shows up in the code:
 - **Single responsibility:** sampling, detection, estimation, optimisation, routing and mesh building are separate classes.
-- **Open/closed:** greedy, annealing and exhaustive placement sit behind `IObserverPlacementStrategy`; annealing is a decorator over any other strategy.
+- **Open/closed:** greedy, annealing and exhaustive placement sit behind `IObserverPlacementStrategy`; annealing is a decorator over any other strategy, and `FEarthCurvatureLineOfSightQuery` is a decorator over any `ILineOfSightQuery`.
 - **Liskov and interface segregation:** small interfaces such as `IHeightField` and `ILineOfSightQuery` have both a Cesium and an analytic version.
 - **Dependency inversion:** the core receives its terrain and sight-line queries, so tests run it on analytic hills without loading a world.
 - There is no Blueprint logic. The UI is Slate in C++.
@@ -113,6 +117,28 @@ Press **Play**. Once the terrain has loaded, the tool compares by itself. Scenar
 
 A tower's eyes are 10 m above the ground. Towers are drawn 6× larger than life so they can be found from a kilometre away; the calculation uses the real height. A click uses exactly the point you clicked, so a tower in a valley sees little; **Optimise Observers** picks hilltops by itself.
 
+## Earth curvature and refraction
+Over a few kilometres the Earth's curve matters: at 10 km the ground falls about 7.8 m below a flat plane, and refraction in the air bends the sight line back down by about 13 % of that. GeoSight uses the usual surveying model, an effective Earth radius R / (1 − k) with k ≈ 0.13, so the apparent drop is d² (1 − k) / 2R: **6.8 m at 10 km, 0.27 m at 2 km**.
+
+`FEarthCurvatureLineOfSightQuery` is a decorator over any `ILineOfSightQuery`. Instead of bending the terrain, it lets the sight line sag by that drop and traces it as short straight pieces (250 m) through the wrapped query. A line shorter than one piece is passed through unchanged.
+
+Where curvature is counted matters, because counting it twice would hide too much:
+- **Analytic test terrain is flat**, so there the decorator applies both curvature and refraction (`FEarthCurvatureModel::ForFlatTerrain()`).
+- **Cesium terrain in Unreal is already curved.** The level is a flat tangent plane at the georeference origin and the tiles keep their true shape below it. Measured through the level's georeference, a point 10 km east at the origin's height lies 7.85 m below the plane, which is the d² / 2R drop. A straight world trace already includes curvature, so the world path adds **refraction only** (`ForCurvedTerrain()`, a sight line that bends slightly with the Earth). It is the *Atmospheric Refraction* option in each tool's visibility settings, off by default so the numbers above stay as measured.
+- In the 2 × 2 km demo area the effect is small (refraction alone is under 10 cm across the area). It starts to matter for long lines, such as a tower watching a valley 5–10 km away.
+- One simplification is left: eye and target heights are added along the level's up axis, not the local vertical. At 10 km the two differ by 0.09°, which is about 1.6 cm sideways for a 10 m tower.
+
+## GIS export (GeoJSON)
+**Export GeoJSON** on the Observer Placement Planner, Route Planner and Scenario Comparer writes the last result to `Saved/Exports/<actor name>.geojson` (RFC 7946, WGS84, coordinates in longitude, latitude order):
+
+| Feature | Geometry | Properties |
+|---|---|---|
+| Observer | Point | `coverage_percent` (what it sees alone), the scenario's combined coverage, ground height |
+| Route | LineString | `length_m`, `exposed_m` (metres in sight), exposure weight; the Route Planner also writes the shortest path |
+| Map cell (optional, on by default) | Polygon | `probability` (planner, route), or `probability_a`, `probability_b`, `difference` (comparer) |
+
+The writer, `FGeoJsonFeatureCollection`, is plain C++ in the core and has its own tests; the actors only convert world positions to longitude/latitude through the Cesium georeference. An export from the Elmadağ level loads in [geojson.io](https://geojson.io) and lands on the massif. QGIS reads the same file with its standard GeoJSON driver: drag it onto the map, then colour the cells by `probability`.
+
 ## Performance
 Intel Core i7-13700HX, 32 GB RAM, UE 5.3.2 Development editor.
 
@@ -152,7 +178,7 @@ The export of the benchmark run is in [Docs/profiling/perf_benchmarks_timers.csv
 </details>
 
 ## Tests
-54 Automation specs (51 tests and 3 benchmarks), all passing. They run headlessly in about 4 s:
+63 Automation specs (60 tests and 3 benchmarks). They run headlessly in about 4 s:
 ```powershell
 UnrealEditor-Cmd.exe GeoSight.uproject -ExecCmds="Automation RunTests GeoSight; Quit" -unattended -nullrhi -nosplash -nopause
 ```
@@ -160,11 +186,13 @@ UnrealEditor-Cmd.exe GeoSight.uproject -ExecCmds="Automation RunTests GeoSight; 
 |---|---|---|
 | `GeoSight.Core.Geo` | 4 | geodetic clamping, Cesium axis order |
 | `GeoSight.Core.Visibility.LineOfSight` | 8 | ray marching against analytic hills, eye/target heights |
+| `GeoSight.Core.Visibility.EarthCurvature` | 5 | effective Earth radius, a low target 10 km away hides, a 30 m mast does not, sight lines under 1 km unchanged, refraction only on curved terrain |
 | `GeoSight.Core.Visibility.MonteCarlo` | 8 | sampler, logistic detection, convergence, determinism (serial = parallel) |
 | `GeoSight.Core.Visualization` | 11 | heatmap mesh and unknown cells, colour maps, draped route ribbons, tower mesh, area border, terrain readiness |
 | `GeoSight.Core.Placement` | 8 | coverage objective, greedy within (1 − 1/e) of exhaustive, lazy = plain, annealing bounds, hilltop picked |
 | `GeoSight.Core.Routing` | 7 | cost model, A* = Dijkstra cost, unreachable goals, route leaves the observer's side of a hill, determinism |
 | `GeoSight.Core.Scenario` | 5 | row cache re-estimates only moved observers, A/B deltas, diverging colour map |
+| `GeoSight.Core.Export.GeoJson` | 4 | valid JSON with Point / LineString / Polygon, longitude before latitude, closed counter-clockwise cells, null for NaN |
 | `GeoSight.Perf.AnalyticTerrain` | 3 | the benchmarks above |
 
 The live timings and the four editor screenshots come from a script instead, because that run needs a rendering editor with network access: `UnrealEditor.exe GeoSight.uproject -ExecutePythonScript="<repo>/Tools/Editor/capture_showcase.py"` opens a window, waits for the terrain, presses every tool's button, writes `Saved/Showcase/results.json` and four screenshots, and quits (about a minute).

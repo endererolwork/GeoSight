@@ -76,11 +76,24 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 - `GeoSightEditor` was not needed: the editor tooling is `CallInEditor` buttons and Details-panel sliders.
 
 ### 2.7 Quality (M7, done)
-- **Tests**: 54 Automation specs (51 tests + 3 benchmarks), all passing headlessly in about 4 s.
+- **Tests**: 54 Automation specs (51 tests + 3 benchmarks) at M7, all passing headlessly in about 4 s; 63 (60 + 3) after M8.
 - **Profiling**: `TRACE_CPUPROFILER_EVENT_SCOPE` markers in the core; a CPU trace of the benchmark run is exported with Unreal Insights' `TimingInsights.ExportTimerStatistics` (Docs/profiling).
 - **Live measurements**: `Tools/Editor/capture_showcase.py` drives every tool on streamed Cesium terrain, records the timings and takes the README screenshots.
 - **Bugs found by the live run and fixed**: (1) the level had no georeference tagged as Cesium's default, so the first lookup spawned a second georeference at Cesium's default origin (Denver) and the marker was anchored 9,000 km away; the level script now tags it, and `FGeoreferenceConverter::FindLevelGeoreference` never spawns one. (2) `CesiumSunSky` kept its default time zone (UTC−5), which put Ankara at night; the level sets UTC+3, 11:00 solar time.
 - **Threading decision**: live traces stay on the game thread. On live terrain one sight line costs about 6 µs, so the heatmap takes ~0.2 s and the placement matrix ~1.5 s; this is fast enough for button-driven tools and the what-if cache makes repeated comparisons cheap (8 ms).
+
+### 2.8 Earth curvature and refraction (M8, done)
+- Model: effective Earth radius R / (1 − k), k = 0.13; apparent drop d² (1 − k) / 2R (6.8 m at 10 km, 0.27 m at 2 km). `FEarthCurvatureModel` holds k and whether the terrain is already curved.
+- `FEarthCurvatureLineOfSightQuery` decorates any `ILineOfSightQuery`: the sight line sags by a(1 − a)·drop(D) and is traced as 250 m chords through the wrapped query. Lines shorter than one chord are passed through unchanged; endpoints never move.
+- **No double counting.** Analytic terrain is flat, so tests use curvature + refraction. Cesium terrain in Unreal is a curved globe below a flat tangent-plane frame (measured: −7.85 m at 10 km east, the d² / 2R drop), so a straight world trace already contains curvature. `FWorldVisibilityModel` wraps the world trace with *refraction only*, and only when `FVisibilityModelSettings::bAtmosphericRefraction` is on (off by default).
+- Effect in the 2 × 2 km demo area: under 10 cm. Relevant for long lines (5–10 km).
+- Known simplification: heights are lifted along the frame's +Z, not the local vertical (0.09° apart at 10 km).
+
+### 2.9 GeoJSON export (M8, done)
+- `FGeoJsonFeatureCollection` (core, no engine types) writes RFC 7946 text: Point, LineString, Polygon (closed, counter-clockwise), WGS84 in longitude, latitude order, 7 decimals (~1 cm), `null` for non-finite numbers.
+- `AObserverPlacementPlanner`, `ARoutePlanner` and `AScenarioComparer` have an **Export GeoJSON** button. They keep the last run's grid and results, convert world metres to longitude/latitude with `FGeoreferenceConverter::ToLongitudeLatitude` and save through `FGeoJsonFile` to `Saved/Exports/<actor>.geojson`.
+- Contents: observers (Point, own coverage + combined coverage), routes (LineString, length, exposed metres), optional cells (Polygon, probability).
+- Checked in geojson.io; QGIS opens it with the standard GeoJSON driver.
 
 ## 3. Architecture
 
@@ -131,6 +144,8 @@ FRouteEvaluator, FLeastVisibleRoutePlanner         // M5: length, exposed metres
 FRouteRibbonBuilder, FConstantColorMap             // M5: route ribbon mesh
 FTowerMeshBuilder, OverlayPalette                  // M7: tower mesh, the shared overlay colours
 FTerrainReadiness, FMemoizedHeightField            // M7: has streaming settled?, cached heights
+FEarthCurvatureModel, FEarthCurvatureLineOfSightQuery  // M8: effective Earth radius, decorator over ILineOfSightQuery
+FGeoJsonFeatureCollection, FGeoJsonProperties      // M8: GeoJSON text (lon, lat order)
 
 // GeoSight (Unreal) - built
 AGeoAnchoredMarker         // M1: actor pinned by lat/lon/height via UCesiumGlobeAnchorComponent
@@ -144,12 +159,13 @@ FHeatmapRenderer           // M4: core FHeatmapMesh -> UProceduralMeshComponent
 AObserverPlacementPlanner  // M4: Optimise Observers button, site markers, coverage overlay
 
 ARoutePlanner              // M5: Plan Route button, lon/lat start/goal, route + shortest-path ribbons
-FGeoreferenceConverter     // M6: lon/lat -> world metres through ACesiumGeoreference
+FGeoreferenceConverter     // M6: lon/lat <-> world metres through ACesiumGeoreference (inverse added in M8)
 AScenarioComparer          // M6: A/B what-if, difference map, live update on observer moves
 AObserverPost              // M6: what-if post placed in Play
 AGeoSightGameMode, AGeoSightPlayerController, SWhatIfPanel  // M6: Play-mode tool + Slate panel
 AGeoSightPawn              // M7: fly camera, 36 m/s, Shift x5
 UObservationTowerComponent, UTerrainSnapComponent, UAreaStreamingComponent  // M7: towers on the ground, area kept loaded
+FGeoJsonFile               // M8: writes Saved/Exports/<actor>.geojson
 ```
 
 Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeightField` so every algorithm is verified without streaming terrain.
@@ -170,6 +186,7 @@ Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeigh
 | **M5** ✓ | Least-visible route | A* on visibility-cost grid; route drawn on terrain with exposure profile |
 | **M6** ✓ | UI / what-if tools | Interactive placement, parameter sliders, scenario comparison |
 | **M7** ✓ | Profiling, tests, polish | Unreal Insights captures, performance table, full Automation suite, README screenshots |
+| **M8** ✓ | Curvature + GIS export | k = 0.13 curvature/refraction decorator without double counting on Cesium terrain; GeoJSON export of observers, routes and cells |
 
 ## 5. Non-goals
 - No real classified data, no weapon effects, no multiplayer.
