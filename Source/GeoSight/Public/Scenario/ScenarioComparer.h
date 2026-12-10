@@ -141,6 +141,12 @@ public:
 	EScenarioView GetView() const { return View; }
 	bool IsWaitingForTerrain() const { return bAwaitingTerrain; }
 
+	/** Least-visible route of the last comparison, metres on the terrain; empty before the first one. */
+	/** Opaque vertex-colour material of the routes, for other overlays (e.g. the patrol). */
+	UMaterialInterface* GetRouteMaterial() const { return RouteMaterial ? RouteMaterial.Get() : OverlayMaterial.Get(); }
+
+	const TArray<FVector>& GetRoutePointsMeters(bool bScenarioB) const { return bScenarioB ? LastRouteB : LastRouteA; }
+
 	// --- AActor ---------------------------------------------------------
 
 	virtual void BeginPlay() override;

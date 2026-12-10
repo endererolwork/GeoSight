@@ -17,6 +17,9 @@ namespace GeoSight::Visualization::Palette
 	inline const FColor LeastVisibleRoute(255, 255, 255);  // white: route planner result
 	inline const FColor ShortestRoute(255, 60, 30);    // red: shortest path, for comparison
 	inline const FColor AreaFrame(255, 255, 255);      // white: border of the analysed area
+	inline const FColor PatrolVehicle(245, 245, 245);  // white: the patrol vehicle (yellow is taken by the map)
+	inline const FColor TrailHidden(40, 220, 90);      // green: driven and not seen
+	inline const FColor TrailSeen(255, 45, 45);        // red: driven in sight; also the "detected here" beacon
 
 	// FFadedColorMap opacities (the material scales them): unseen ground and
 	// "no change" cells stay see-through, the interesting cells stand out.

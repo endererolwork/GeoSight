@@ -2,6 +2,7 @@
 
 #include "UI/WhatIfPanel.h"
 
+#include "Patrol/PatrolVehicle.h"
 #include "Scenario/ScenarioComparer.h"
 #include "Styling/CoreStyle.h"
 #include "UI/GeoSightPlayerController.h"
@@ -13,6 +14,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
@@ -100,6 +102,7 @@ void SWhatIfPanel::Construct(const FArguments& InArgs)
 {
 	Controller = InArgs._Controller;
 	Comparer = InArgs._Comparer;
+	Patrol = InArgs._Patrol;
 	if (Comparer.IsValid())
 	{
 		DetectionRangeMeters = static_cast<float>(Comparer->GetScenario(true).Model.DetectionHalfRangeMeters);
@@ -115,7 +118,14 @@ void SWhatIfPanel::Construct(const FArguments& InArgs)
 		.Visibility(EVisibility::SelfHitTestInvisible)
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(14.0f)
 		[
-			MakeControlPanel()
+			SNew(SVerticalBox)
+			.Visibility(EVisibility::SelfHitTestInvisible)
+			+ SVerticalBox::Slot().AutoHeight()[MakeControlPanel()]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 10.0f, 0.0f, 0.0f)[MakePatrolCard()]
+		]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.0f, 40.0f, 0.0f, 0.0f)
+		[
+			MakeBanner()
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(14.0f)
 		[
@@ -207,12 +217,18 @@ TSharedRef<SWidget> SWhatIfPanel::MakeGuide()
 	AddKeyRow(*Box, LOCTEXT("KeyC", "C"), LOCTEXT("KeyCText", "compare again (runs by itself at the start and after every edit)"));
 	AddKeyRow(*Box, LOCTEXT("KeyR", "R"), LOCTEXT("KeyRText", "reset B to the towers of A"));
 	AddKeyRow(*Box, LOCTEXT("KeyH", "H or F1"), LOCTEXT("KeyHText", "hide or show this guide"));
+	AddKeyRow(*Box, LOCTEXT("KeyP", "P"), LOCTEXT("KeyPText", "drive a patrol along B's least-visible route; press again to restart"));
+	AddKeyRow(*Box, LOCTEXT("KeyF", "F"), LOCTEXT("KeyFText", "follow the patrol with the camera, or fly freely again"));
+	AddKeyRow(*Box, LOCTEXT("KeyBrackets", "[ / ]"), LOCTEXT("KeyBracketsText", "play the patrol slower / faster (the result stays the same)"));
 	AddKeyRow(*Box, LOCTEXT("KeyEsc", "Esc"), LOCTEXT("KeyEscText", "stop Play (in the editor)"));
 
 	AddHeading(*Box, LOCTEXT("GuideColors", "Colours: towers and lines"));
 	AddColorRow(*Box, Visualization::Palette::ScenarioA, LOCTEXT("ColorA", "tower of A (B starts with it too); wide line: least-visible route for A"));
 	AddColorRow(*Box, Visualization::Palette::ScenarioB, LOCTEXT("ColorB", "tower you added to B; narrow line: least-visible route for B (on top of A's where they agree)"));
 	AddColorRow(*Box, Visualization::Palette::AreaFrame, LOCTEXT("ColorFrame", "thin border: the analysed area, 2 x 2 km"));
+
+	AddColorRow(*Box, Visualization::Palette::TrailHidden, LOCTEXT("ColorTrailHidden", "patrol trail: driven without any tower seeing it"));
+	AddColorRow(*Box, Visualization::Palette::TrailSeen, LOCTEXT("ColorTrailSeen", "patrol trail: driven in sight; tall red beacon: where it was detected"));
 
 	AddHeading(*Box, LOCTEXT("GuideMaps", "Colours: maps"));
 	const Visualization::FViridisColorMap Seen;
@@ -229,6 +245,7 @@ TSharedRef<SWidget> SWhatIfPanel::MakeGuide()
 	AddKeyRow(*Box, LOCTEXT("TermSight", "Route in sight"), LOCTEXT("TermSightText", "expected metres of that route that the towers see"));
 	AddKeyRow(*Box, LOCTEXT("TermRange", "Detection range"), LOCTEXT("TermRangeText", "distance at which a target in plain view is spotted half the time"));
 	AddKeyRow(*Box, LOCTEXT("TermAvoid", "Route avoids"), LOCTEXT("TermAvoidText", "0 = shortest way; higher = longer detours to stay hidden"));
+	AddKeyRow(*Box, LOCTEXT("TermMeter", "Detection meter"), LOCTEXT("TermMeterText", "fills while towers see the patrol (full after 4 s in plain view), empties slowly out of sight; full = detected"));
 	AddGuideRow(*Box, MakeText(LOCTEXT("TermTower", "Towers"), FLinearColor::White, 9, "Bold"),
 		LOCTEXT("TermTowerText", "eyes 10 m above the ground; drawn 6x larger than life so you can find them"));
 
@@ -388,6 +405,124 @@ TSharedRef<SWidget> SWhatIfPanel::MakeScale(const Visualization::IColorMap& Colo
 			+ SOverlay::Slot().HAlign(HAlign_Center)[MakeText(Middle, MutedColor, 9)]
 			+ SOverlay::Slot().HAlign(HAlign_Right)[MakeText(High, MutedColor, 9)]
 		];
+}
+
+TSharedRef<SWidget> SWhatIfPanel::MakePatrolCard()
+{
+	using FController = AGeoSightPlayerController;
+	const auto MeterColor = [this]()
+	{
+		const double Level = Patrol.IsValid() ? Patrol->GetStatus().MeterLevel : 0.0;
+		return FSlateColor(FLinearColor::LerpUsingHSV(FLinearColor(Visualization::Palette::TrailHidden),
+			FLinearColor(Visualization::Palette::TrailSeen), static_cast<float>(Level)));
+	};
+
+	return MakeCard(
+		SNew(SBox).WidthOverride(ControlPanelWidth)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[MakeHeading(LOCTEXT("PatrolTitle", "Patrol on B's least-visible route"))]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 0.0f)
+			[
+				SNew(STextBlock).Text(this, &SWhatIfPanel::PatrolStateText).ColorAndOpacity(TextColor).Font(FCoreStyle::GetDefaultFontStyle("Bold", 11))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 6.0f, 0.0f, 2.0f)
+			[
+				MakeText(LOCTEXT("PatrolMeter", "Detection meter (full = detected)"), MutedColor, 9)
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox).HeightOverride(16.0f)
+				[
+					SNew(SProgressBar)
+					.Percent_Lambda([this]() { return TOptional<float>(Patrol.IsValid() ? static_cast<float>(Patrol->GetStatus().MeterLevel) : 0.0f); })
+					.FillColorAndOpacity_Lambda(MeterColor)
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 6.0f, 0.0f, 0.0f)
+			[
+				SNew(STextBlock).Text(this, &SWhatIfPanel::PatrolNumbersText).ColorAndOpacity(TextColor).Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 8.0f, 0.0f, 0.0f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()[MakeButton(LOCTEXT("PatrolDrive", "Drive (P)"), [](FController& C) { C.StartPatrol(); })]
+				+ SHorizontalBox::Slot().AutoWidth()[MakeButton(LOCTEXT("PatrolFollow", "Follow (F)"), [](FController& C) { C.ToggleFollowPatrol(); })]
+				+ SHorizontalBox::Slot().AutoWidth()[MakeButton(LOCTEXT("PatrolSlower", "Slower ([)"), [](FController& C) { C.SlowerPatrol(); })]
+				+ SHorizontalBox::Slot().AutoWidth()[MakeButton(LOCTEXT("PatrolFaster", "Faster (])"), [](FController& C) { C.FasterPatrol(); })]
+			]
+		]);
+}
+
+TSharedRef<SWidget> SWhatIfPanel::MakeBanner()
+{
+	return SNew(SBorder)
+		.Visibility_Lambda([this]() { return BannerText().IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+		.BorderBackgroundColor_Lambda([this]()
+		{
+			const bool bDetected = Patrol.IsValid() && Patrol->GetStatus().bDetected;
+			return FSlateColor(bDetected ? FLinearColor(0.55f, 0.02f, 0.02f, 0.92f) : FLinearColor(0.02f, 0.35f, 0.12f, 0.92f));
+		})
+		.Padding(FMargin(28.0f, 10.0f))
+		[
+			SNew(STextBlock).Text(this, &SWhatIfPanel::BannerText).ColorAndOpacity(FLinearColor::White).Font(FCoreStyle::GetDefaultFontStyle("Bold", 22))
+		];
+}
+
+FText SWhatIfPanel::PatrolStateText() const
+{
+	if (!Patrol.IsValid())
+	{
+		return LOCTEXT("PatrolNone", "No patrol vehicle.");
+	}
+	const FPatrolStatus Status = Patrol->GetStatus();
+	if (!Status.bHasRun)
+	{
+		return LOCTEXT("PatrolIdle", "Press P to drive the route past B's towers.");
+	}
+	if (Status.bDetected)
+	{
+		return FText::Format(LOCTEXT("PatrolDetected", "DETECTED after {0} s, {1} m along"),
+			FText::AsNumber(FMath::RoundToInt(Status.DetectedAfterSeconds)), FText::AsNumber(FMath::RoundToInt(Status.DetectedAtMeters)));
+	}
+	if (Status.bFinished)
+	{
+		return LOCTEXT("PatrolSafe", "Reached the goal without being detected");
+	}
+	return Status.TowersInSight > 0
+		? FText::Format(LOCTEXT("PatrolInSight", "In sight of {0} of {1} towers"), FText::AsNumber(Status.TowersInSight), FText::AsNumber(Status.Towers))
+		: LOCTEXT("PatrolHidden", "Hidden from every tower");
+}
+
+FText SWhatIfPanel::PatrolNumbersText() const
+{
+	if (!Patrol.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+	const FPatrolStatus Status = Patrol->GetStatus();
+	return FText::FromString(FString::Printf(TEXT("Driven %.0f of %.0f m, %.0f m in sight\nSeen now: %.0f %%    Playback x%s"),
+		Status.DistanceMeters, Status.LengthMeters, Status.ExposedMeters, Status.SeenProbability * 100.0,
+		*FString::SanitizeFloat(Status.PlaybackSpeed, 0)));
+}
+
+FText SWhatIfPanel::BannerText() const
+{
+	if (!Patrol.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+	const FPatrolStatus Status = Patrol->GetStatus();
+	if (Status.bDetected)
+	{
+		return FText::Format(LOCTEXT("BannerDetected", "DETECTED  {0} m along the route"), FText::AsNumber(FMath::RoundToInt(Status.DetectedAtMeters)));
+	}
+	if (Status.bHasRun && Status.bFinished)
+	{
+		return LOCTEXT("BannerSafe", "REACHED THE GOAL UNSEEN");
+	}
+	return FText::GetEmpty();
 }
 
 #undef LOCTEXT_NAMESPACE

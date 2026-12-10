@@ -8,6 +8,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GeoSight.h"
 #include "InputCoreTypes.h"
+#include "Patrol/PatrolVehicle.h"
 #include "Scenario/ObserverPost.h"
 #include "Scenario/ScenarioComparer.h"
 #include "UI/WhatIfPanel.h"
@@ -43,9 +44,25 @@ void AGeoSightPlayerController::BeginPlay()
 		UE_LOG(LogGeoSight, Warning, TEXT("No Scenario Comparer in the level: the what-if panel is read-only."));
 	}
 
+	for (TActorIterator<APatrolVehicle> It(GetWorld()); It; ++It)
+	{
+		Patrol = *It;
+		break;
+	}
+	if (!Patrol)
+	{
+		FActorSpawnParameters Parameters;
+		Parameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Patrol = GetWorld()->SpawnActor<APatrolVehicle>(FVector::ZeroVector, FRotator::ZeroRotator, Parameters);
+	}
+	if (Patrol)
+	{
+		Patrol->SetComparer(Comparer);
+	}
+
 	if (GEngine && GEngine->GameViewport)
 	{
-		Panel = SNew(SWhatIfPanel).Controller(this).Comparer(Comparer.Get());
+		Panel = SNew(SWhatIfPanel).Controller(this).Comparer(Comparer.Get()).Patrol(Patrol.Get());
 		GEngine->GameViewport->AddViewportWidgetContent(Panel.ToSharedRef());
 	}
 	ApplyInputMode();
@@ -74,6 +91,10 @@ void AGeoSightPlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this, &AGeoSightPlayerController::ResetScenarioB);
 	InputComponent->BindKey(EKeys::H, IE_Pressed, this, &AGeoSightPlayerController::ToggleHelp);
 	InputComponent->BindKey(EKeys::F1, IE_Pressed, this, &AGeoSightPlayerController::ToggleHelp);
+	InputComponent->BindKey(EKeys::P, IE_Pressed, this, &AGeoSightPlayerController::StartPatrol);
+	InputComponent->BindKey(EKeys::F, IE_Pressed, this, &AGeoSightPlayerController::ToggleFollowPatrol);
+	InputComponent->BindKey(EKeys::LeftBracket, IE_Pressed, this, &AGeoSightPlayerController::SlowerPatrol);
+	InputComponent->BindKey(EKeys::RightBracket, IE_Pressed, this, &AGeoSightPlayerController::FasterPatrol);
 }
 
 void AGeoSightPlayerController::CompareScenarios()
@@ -149,6 +170,59 @@ void AGeoSightPlayerController::ToggleHelp()
 	if (Panel)
 	{
 		Panel->ToggleHelp();
+	}
+}
+
+void AGeoSightPlayerController::StartPatrol()
+{
+	if (Patrol)
+	{
+		Patrol->DrivePatrol();
+	}
+}
+
+void AGeoSightPlayerController::ToggleFollowPatrol()
+{
+	if (!Patrol)
+	{
+		return;
+	}
+	bFollowingPatrol = !bFollowingPatrol;
+	AActor* Target = bFollowingPatrol ? static_cast<AActor*>(Patrol.Get()) : GetPawn();
+	SetViewTargetWithBlend(Target, /*BlendTime*/ 0.8f, VTBlend_EaseInOut, 2.0f);
+}
+
+void AGeoSightPlayerController::SlowerPatrol()
+{
+	if (Patrol)
+	{
+		Patrol->ScalePlaybackSpeed(0.5);
+	}
+}
+
+void AGeoSightPlayerController::FasterPatrol()
+{
+	if (Patrol)
+	{
+		Patrol->ScalePlaybackSpeed(2.0);
+	}
+}
+
+void AGeoSightPlayerController::GeoSightPatrol()
+{
+	StartPatrol();
+}
+
+void AGeoSightPlayerController::GeoSightFollowPatrol()
+{
+	ToggleFollowPatrol();
+}
+
+void AGeoSightPlayerController::GeoSightPatrolSpeed(float Speed)
+{
+	if (Patrol)
+	{
+		Patrol->SetPlaybackSpeed(Speed);
 	}
 }
 

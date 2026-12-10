@@ -6,6 +6,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GeoSightPlayerController.generated.h"
 
+class APatrolVehicle;
 class AScenarioComparer;
 class SWhatIfPanel;
 
@@ -19,6 +20,9 @@ class SWhatIfPanel;
  *   1 / 2 / 3       show scenario A / scenario B / difference
  *   R               reset the posts of scenario B to those of A
  *   H / F1          show or hide the guide (keys, colours, terms)
+ *   P               drive the patrol along B's least-visible route (again: restart)
+ *   F               follow the patrol with the camera, or fly again
+ *   [ / ]           play the patrol slower / faster
  *
  * Flying is in AGeoSightPawn (WASD, E / Q, Shift).
  * A Slate panel shows coverage and route exposure of A and B and has
@@ -40,12 +44,25 @@ public:
 	void ShowDifference();
 	void ResetScenarioB();
 	void ToggleHelp();
+	void StartPatrol();
+	void ToggleFollowPatrol();
+	void SlowerPatrol();
+	void FasterPatrol();
+	bool IsFollowingPatrol() const { return bFollowingPatrol; }
 
 	/** Console commands for scripted demos: click at a share of the viewport, (0, 0) top left to (1, 1) bottom right. */
 	UFUNCTION(Exec)
 	void GeoSightPlaceTower(float X, float Y);
 	UFUNCTION(Exec)
 	void GeoSightRemoveTower(float X, float Y);
+
+	/** Console commands for recording the patrol: start it, follow it, set the playback speed (1 = real time). */
+	UFUNCTION(Exec)
+	void GeoSightPatrol();
+	UFUNCTION(Exec)
+	void GeoSightFollowPatrol();
+	UFUNCTION(Exec)
+	void GeoSightPatrolSpeed(float Speed);
 
 	/** Look mode: the mouse turns the camera. Otherwise it is a cursor that places posts. */
 	bool IsLookMode() const { return bLookMode; }
@@ -68,10 +85,15 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<AScenarioComparer> Comparer;
 
+	/** The level's patrol vehicle, or one spawned at Play. */
+	UPROPERTY(Transient)
+	TObjectPtr<APatrolVehicle> Patrol;
+
 	/** Posts this controller spawned; destroyed again when removed. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> SpawnedPosts;
 
 	TSharedPtr<SWhatIfPanel> Panel;
 	bool bLookMode = false;
+	bool bFollowingPatrol = false;
 };
