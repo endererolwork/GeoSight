@@ -16,7 +16,9 @@ GeoSight is a decision-support tool for defence planning on real terrain. It str
 - **Live what-if.** Click to add or remove towers. Only the towers that changed are re-estimated, so one new tower takes about 0.1 s.
 - **Earth curvature and refraction.** Long sight lines can bend with the standard k = 0.13 effective Earth radius, as a decorator over any line-of-sight query, without counting curvature twice on Cesium terrain.
 - **GIS export.** One button writes observers, routes and map cells as GeoJSON for QGIS or geojson.io.
-- **Tested core.** The algorithms are plain C++ with no engine objects, covered by 60 tests and 3 benchmarks.
+- **Patrol.** A vehicle drives B's least-visible route against the towers. A detection meter fills while it is in sight; the screen shows the sight lines, the trail in green (unseen) or red (seen) and where it was spotted.
+- **Weather and night.** Clear, haze, night or fog shrink every detection range through one decorator over the sensor model. On Elmadağ, B's coverage falls from 52.6 % (clear) to 9.6 % (fog).
+- **Tested core.** The algorithms are plain C++ with no engine objects, covered by 79 tests and 3 benchmarks.
 
 | Probability of being seen from one tower | Three towers placed by the optimiser |
 |---|---|
@@ -98,6 +100,10 @@ Press **Play**. Once the terrain has loaded, the tool compares by itself. Scenar
 | C | Compare again (also runs at the start and after every edit) |
 | R | Reset B to the towers of A |
 | H or F1 | Hide or show the guide |
+| P | Drive a patrol along B's least-visible route (again: restart) |
+| F | Follow the patrol with a chase camera, or fly freely again |
+| [ / ] | Play the patrol slower / faster (0.25× to 16×; the result stays the same) |
+| V | Change B's weather: clear, haze, night, fog |
 
 | Colour | Meaning |
 |---|---|
@@ -106,6 +112,8 @@ Press **Play**. Once the terrain has loaded, the tool compares by itself. Scenar
 | Cyan | Tower of A, and the least-visible route for A (wide line) |
 | Magenta | Tower added to B, and the least-visible route for B (narrow line, on top) |
 | Orange | Towers chosen by **Optimise Observers** (editor tool) |
+| Green / red trail | Patrol: driven unseen / driven while a tower saw it. A red pole marks where it was detected |
+| Yellow → red beams | Patrol: sight lines from the towers that see the vehicle now, redder when it is more likely to be spotted |
 | White line / red line | Editor tool **Plan Route**: least-visible route / shortest path. The thin white frame in Play is the border of the analysed 2 × 2 km area |
 
 | Term | Meaning |
@@ -114,8 +122,39 @@ Press **Play**. Once the terrain has loaded, the tool compares by itself. Scenar
 | Route in sight | Expected metres of the route that the towers see |
 | Detection range | Distance at which a target in plain view is spotted half the time |
 | Route avoids being seen | 0 = shortest way; higher = longer detours to stay hidden |
+| Detection meter | Patrol: fills in 4 s while the vehicle is surely seen, slower when it is only likely to be seen; drains out of sight. Full = detected |
+| Weather | Multiplies every detection range: clear 1, haze 0.6, night 0.4, fog 0.3 |
 
 A tower's eyes are 10 m above the ground. Towers are drawn 6× larger than life so they can be found from a kilometre away; the calculation uses the real height. A click uses exactly the point you clicked, so a tower in a valley sees little; **Optimise Observers** picks hilltops by itself.
+
+## Patrol
+Press **P** in Play and a patrol vehicle drives scenario B's least-visible route at 12 m/s against B's towers, with B's sensor and weather.
+
+- **Exposure at one point.** `FPointExposureEvaluator` asks every tower for line of sight to the vehicle (2.5 m target) and the sensor's detection probability at that range. The towers combine as P(seen) = 1 − Π(1 − Pd).
+- **Detection meter.** `FDetectionMeter` fills at P(seen) / 4 s and drains at 0.15 per second out of sight. Once full, the vehicle is detected and stays detected.
+- **Fixed time step.** `FPatrolSimulation` advances in 0.05 s steps whatever the frame rate or playback speed, so 30 fps and 144 fps give the same detection point (tested), and so does any playback speed.
+- **On screen.** `APatrolVehicle` only draws: the vehicle on the ground, beams from the towers that see it, the trail split into seen and unseen runs, a red pole at the detection point. The panel shows the meter and a banner.
+- **Measured on Elmadağ** (B = A's tower and one in the middle of the area): on the 3,221 m route the patrol is detected after 4.2 s, 50 m from the start; 719 m of the route are in sight.
+
+## Weather and night
+**V** in Play, or *Scenario B → Model → Weather* in the details panel, sets the conditions for B. `FWeatherDetectionModel` is a decorator over any `IDetectionModel`:
+
+```
+Pd_weather(r) = Pd_sensor(r / factor)      clear 1.0 · haze 0.6 · night 0.4 · fog 0.3
+```
+
+In fog a target at 450 m is as hard to see as one at 1,500 m on a clear day, so the 50 % range of the default sensor drops from 1.5 km to 450 m and the curve keeps its shape. Night means no thermal sight. Nothing else changes: the estimator, the optimiser, the route planner and the patrol only see an `IDetectionModel` (open/closed principle). A perfect sensor stays perfect, since it only depends on line of sight.
+
+Measured on Elmadağ with the same towers in A (clear) and B (`Tools/Editor/measure_weather.py`):
+
+| Weather | Coverage | Least-visible route | Route in sight |
+|---|---|---|---|
+| Clear | 52.6 % | 3,191 m | 435 m |
+| Haze | 35.5 % | 3,191 m | 102 m |
+| Night | 17.4 % | 3,054 m | 13 m |
+| Fog | 9.6 % | 2,711 m | 24 m |
+
+With less to fear the route takes shorter lines; in fog it is 480 m shorter than on a clear day and is still almost never seen.
 
 ## Earth curvature and refraction
 Over a few kilometres the Earth's curve matters: at 10 km the ground falls about 7.8 m below a flat plane, and refraction in the air bends the sight line back down by about 13 % of that. GeoSight uses the usual surveying model, an effective Earth radius R / (1 − k) with k ≈ 0.13, so the apparent drop is d² (1 − k) / 2R: **6.8 m at 10 km, 0.27 m at 2 km**.
@@ -178,7 +217,7 @@ The export of the benchmark run is in [Docs/profiling/perf_benchmarks_timers.csv
 </details>
 
 ## Tests
-63 Automation specs (60 tests and 3 benchmarks). They run headlessly in about 4 s:
+82 Automation specs (79 tests and 3 benchmarks). They run headlessly in a few seconds:
 ```powershell
 UnrealEditor-Cmd.exe GeoSight.uproject -ExecCmds="Automation RunTests GeoSight; Quit" -unattended -nullrhi -nosplash -nopause
 ```
@@ -193,6 +232,8 @@ UnrealEditor-Cmd.exe GeoSight.uproject -ExecCmds="Automation RunTests GeoSight; 
 | `GeoSight.Core.Routing` | 7 | cost model, A* = Dijkstra cost, unreachable goals, route leaves the observer's side of a hill, determinism |
 | `GeoSight.Core.Scenario` | 5 | row cache re-estimates only moved observers, A/B deltas, diverging colour map |
 | `GeoSight.Core.Export.GeoJson` | 4 | valid JSON with Point / LineString / Polygon, longitude before latitude, closed counter-clockwise cells, null for NaN |
+| `GeoSight.Core.Patrol` | 14 | path interpolation, exposure of one point from one or two towers, detection meter timing and latch, hidden route never detected, vehicle stays on the ground, same result at 30 and 144 fps, seen/unseen trail, vehicle and beam meshes |
+| `GeoSight.Core.Detection.Weather` | 5 | clear = the sensor, 50 % range scaled, conditions ordered, perfect sensor unchanged, lower area coverage through the unchanged estimator |
 | `GeoSight.Perf.AnalyticTerrain` | 3 | the benchmarks above |
 
 The live timings and the four editor screenshots come from a script instead, because that run needs a rendering editor with network access: `UnrealEditor.exe GeoSight.uproject -ExecutePythonScript="<repo>/Tools/Editor/capture_showcase.py"` opens a window, waits for the terrain, presses every tool's button, writes `Saved/Showcase/results.json` and four screenshots, and quits (about a minute).

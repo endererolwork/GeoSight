@@ -3,10 +3,22 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Detection/WeatherDetectionModel.h"
 #include "Visibility/EarthCurvatureLineOfSightQuery.h"
 #include "Visibility/MonteCarloVisibilityEstimator.h"
 #include "Visualization/TowerMeshBuilder.h"
 #include "VisibilityModelSettings.generated.h"
+
+/** Light and weather; mirrors GeoSight::Detection::EWeather for the editor and the Play panel. */
+UENUM()
+enum class EWeatherCondition : uint8
+{
+	Clear UMETA(ToolTip = "Clear day: the sensor's own ranges."),
+	Haze UMETA(ToolTip = "Haze: ranges x 0.6."),
+	Night UMETA(ToolTip = "Night without a thermal sight: ranges x 0.4."),
+	Fog UMETA(ToolTip = "Fog: ranges x 0.3."),
+};
+static_assert(static_cast<int32>(EWeatherCondition::Fog) + 1 == GeoSight::Detection::FWeatherConditions::Count, "Keep EWeatherCondition in step with EWeather");
 
 /**
  * Editor-facing parameters of the Monte Carlo visibility model, shared by
@@ -46,6 +58,10 @@ struct GEOSIGHT_API FVisibilityModelSettings
 	UPROPERTY(EditAnywhere, Category = "Detection", meta = (ClampMin = "1.0", UIMax = "1000.0", Units = "Meters"))
 	double DetectionFalloffMeters = 250.0;
 
+	/** Shrinks every detection range: haze x 0.6, night x 0.4, fog x 0.3 (FWeatherDetectionModel). */
+	UPROPERTY(EditAnywhere, Category = "Detection")
+	EWeatherCondition Weather = EWeatherCondition::Clear;
+
 	/**
 	 * Trace on worker threads. Off by default: line traces run on the game
 	 * thread, which is always safe while Cesium streams tile colliders.
@@ -68,6 +84,8 @@ struct GEOSIGHT_API FVisibilityModelSettings
 	double RefractionCoefficient = GeoSight::Visibility::FEarthCurvatureModel::StandardRefractionCoefficient;
 
 	GeoSight::Visibility::FMonteCarloSettings ToMonteCarloSettings() const;
+
+	GeoSight::Detection::EWeather ToWeather() const { return static_cast<GeoSight::Detection::EWeather>(Weather); }
 
 	/** The bend for traces against the (already curved) Cesium terrain. */
 	GeoSight::Visibility::FEarthCurvatureModel ToEarthCurvatureModel() const;

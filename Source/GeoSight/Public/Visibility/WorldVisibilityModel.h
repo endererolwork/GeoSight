@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Detection/LogisticDetectionModel.h"
+#include "Detection/WeatherDetectionModel.h"
 #include "Sampling/StratifiedCellSampler.h"
 #include "Terrain/WorldHeightField.h"
 #include "Visibility/EarthCurvatureLineOfSightQuery.h"
@@ -38,6 +39,7 @@ namespace GeoSight::Visibility
 		FEarthCurvatureLineOfSightQuery BentLineOfSight;  // refraction only: Cesium terrain is already curved
 		Sampling::FStratifiedCellSampler Sampler;
 		Detection::FLogisticDetectionModel DetectionModel;
+		Detection::FWeatherDetectionModel WeatherModel;  // decorates DetectionModel
 		FMonteCarloVisibilityEstimator Estimator;
 		FMonteCarloSettings Settings;
 	};

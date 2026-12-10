@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Detection/LogisticDetectionModel.h"
+#include "Detection/WeatherDetectionModel.h"
 #include "Patrol/PatrolSimulation.h"
 #include "Patrol/PointExposure.h"
 #include "Terrain/MemoizedHeightField.h"
@@ -197,6 +198,7 @@ private:
 	TUniquePtr<GeoSight::Terrain::FMemoizedHeightField> DrapeHeights;
 	TUniquePtr<GeoSight::Visibility::FWorldLineOfSightQuery> LineOfSight;
 	TUniquePtr<GeoSight::Detection::FLogisticDetectionModel> DetectionModel;
+	TUniquePtr<GeoSight::Detection::FWeatherDetectionModel> WeatherModel;
 	TUniquePtr<GeoSight::Patrol::FPointExposureEvaluator> Evaluator;
 	TUniquePtr<GeoSight::Patrol::FPatrolSimulation> Simulation;
 

@@ -109,7 +109,8 @@ bool APatrolVehicle::StartPatrol()
 	DrapeHeights = MakeUnique<Terrain::FMemoizedHeightField>(*HeightField);
 	LineOfSight = MakeUnique<Visibility::FWorldLineOfSightQuery>(*World, ECC_Visibility, Ignored);
 	DetectionModel = MakeUnique<Detection::FLogisticDetectionModel>(ScenarioB.Model.DetectionHalfRangeMeters, ScenarioB.Model.DetectionFalloffMeters);
-	Evaluator = MakeUnique<Patrol::FPointExposureEvaluator>(*LineOfSight, *DetectionModel,
+	WeatherModel = MakeUnique<Detection::FWeatherDetectionModel>(*DetectionModel, ScenarioB.Model.ToWeather());
+	Evaluator = MakeUnique<Patrol::FPointExposureEvaluator>(*LineOfSight, *WeatherModel,
 		Visibility::FSightHeights{ScenarioB.Model.ObserverEyeHeightMeters, TargetHeightMeters});
 
 	TArray<FVector> Towers;

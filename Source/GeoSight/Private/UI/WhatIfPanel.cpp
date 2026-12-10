@@ -189,6 +189,15 @@ TSharedRef<SWidget> SWhatIfPanel::MakeControlPanel()
 			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 0.0f)
 			[
 				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Text(this, &SWhatIfPanel::WeatherText).ColorAndOpacity(TextColor).Font(FCoreStyle::GetDefaultFontStyle("Regular", 10))
+				]
+				+ SHorizontalBox::Slot().AutoWidth()[MakeButton(LOCTEXT("Weather", "Weather (V)"), [](FController& C) { C.CycleWeather(); })]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 0.0f)
+			[
+				SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot().AutoWidth()[MakeButton(LOCTEXT("Compare", "Compare (C)"), [](FController& C) { C.CompareScenarios(); })]
 				+ SHorizontalBox::Slot().AutoWidth()[MakeButton(LOCTEXT("Reset", "Reset B (R)"), [](FController& C) { C.ResetScenarioB(); })]
 				+ SHorizontalBox::Slot().AutoWidth()[MakeButton(LOCTEXT("Guide", "Guide (H)"), [](FController& C) { C.ToggleHelp(); })]
@@ -220,6 +229,7 @@ TSharedRef<SWidget> SWhatIfPanel::MakeGuide()
 	AddKeyRow(*Box, LOCTEXT("KeyP", "P"), LOCTEXT("KeyPText", "drive a patrol along B's least-visible route; press again to restart"));
 	AddKeyRow(*Box, LOCTEXT("KeyF", "F"), LOCTEXT("KeyFText", "follow the patrol with the camera, or fly freely again"));
 	AddKeyRow(*Box, LOCTEXT("KeyBrackets", "[ / ]"), LOCTEXT("KeyBracketsText", "play the patrol slower / faster (the result stays the same)"));
+	AddKeyRow(*Box, LOCTEXT("KeyV", "V"), LOCTEXT("KeyVText", "change B's weather: clear, haze, night (no thermal sight), fog; every detection range shrinks"));
 	AddKeyRow(*Box, LOCTEXT("KeyEsc", "Esc"), LOCTEXT("KeyEscText", "stop Play (in the editor)"));
 
 	AddHeading(*Box, LOCTEXT("GuideColors", "Colours: towers and lines"));
@@ -523,6 +533,18 @@ FText SWhatIfPanel::BannerText() const
 		return LOCTEXT("BannerSafe", "REACHED THE GOAL UNSEEN");
 	}
 	return FText::GetEmpty();
+}
+
+FText SWhatIfPanel::WeatherText() const
+{
+	if (!Comparer.IsValid())
+	{
+		return LOCTEXT("NoValue", "-");
+	}
+	const GeoSight::Detection::EWeather Weather = Comparer->GetScenario(true).Model.ToWeather();
+	return FText::Format(LOCTEXT("WeatherFmt", "B: weather {0}, ranges x {1}"),
+		FText::FromString(GeoSight::Detection::FWeatherConditions::Name(Weather)),
+		FText::AsNumber(GeoSight::Detection::FWeatherConditions::RangeFactor(Weather)));
 }
 
 #undef LOCTEXT_NAMESPACE

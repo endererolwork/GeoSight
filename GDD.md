@@ -95,6 +95,17 @@ Real sensors and real maps are uncertain, so a single ray is not the answer. For
 - Contents: observers (Point, own coverage + combined coverage), routes (LineString, length, exposed metres), optional cells (Polygon, probability).
 - Checked in geojson.io; QGIS opens it with the standard GeoJSON driver.
 
+### 2.10 Patrol (M9, done)
+- `FPolylinePath` (arc-length lookup), `FPointExposureEvaluator` (per-tower line of sight and Pd, combined 1 − Π(1 − Pd)), `FDetectionMeter` (fills at P / 4 s, drains 0.15 / s, latches), `FPatrolSimulation` (fixed 0.05 s steps, vehicle snapped to `IHeightField`, exposed metres by the trapezoid rule, seen/unseen trail runs). All plain C++ in GeoSightCore.
+- `APatrolVehicle` is the thin adapter: it builds the simulation from B's route, towers, sensor and weather over the world line of sight, then only draws (vehicle, sight-line beams, trail, detection pole). `FPatrolMeshBuilder` makes the meshes.
+- Play: P drive, F chase camera, [ / ] playback speed; the Slate panel shows the meter and a DETECTED / UNSEEN banner. `Tools/Editor/capture_patrol.py` drives it in Simulate.
+- Measured: 3,221 m route, 2 towers, detected after 4.2 s at 50 m; 719 m driven in sight.
+
+### 2.11 Weather and night (M9, done)
+- `FWeatherDetectionModel` decorates any `IDetectionModel`: Pd(r) = Pd_sensor(r / factor), factor clear 1.0, haze 0.6, night 0.4 (no thermal sight), fog 0.3. The curve keeps its shape; a perfect sensor stays perfect.
+- `FVisibilityModelSettings::Weather` (`EWeatherCondition`, editor) feeds `FWorldVisibilityModel`, so heatmap, optimiser, route planner, comparer and patrol all use it without change (open/closed). Play: V cycles B's weather and compares again.
+- Measured on Elmadağ, same towers: coverage 52.6 % clear, 35.5 % haze, 17.4 % night, 9.6 % fog (`Tools/Editor/measure_weather.py`).
+
 ## 3. Architecture
 
 ### 3.1 Principles
@@ -146,6 +157,9 @@ FTowerMeshBuilder, OverlayPalette                  // M7: tower mesh, the shared
 FTerrainReadiness, FMemoizedHeightField            // M7: has streaming settled?, cached heights
 FEarthCurvatureModel, FEarthCurvatureLineOfSightQuery  // M8: effective Earth radius, decorator over ILineOfSightQuery
 FGeoJsonFeatureCollection, FGeoJsonProperties      // M8: GeoJSON text (lon, lat order)
+FPolylinePath, FPointExposureEvaluator, FDetectionMeter, FPatrolSimulation  // M9: patrol along a route
+FPatrolMeshBuilder                                 // M9: vehicle, sight-line beam, detection pole
+FWeatherDetectionModel, EWeather                   // M9: weather decorator over IDetectionModel
 
 // GeoSight (Unreal) - built
 AGeoAnchoredMarker         // M1: actor pinned by lat/lon/height via UCesiumGlobeAnchorComponent
@@ -166,6 +180,8 @@ AGeoSightGameMode, AGeoSightPlayerController, SWhatIfPanel  // M6: Play-mode too
 AGeoSightPawn              // M7: fly camera, 36 m/s, Shift x5
 UObservationTowerComponent, UTerrainSnapComponent, UAreaStreamingComponent  // M7: towers on the ground, area kept loaded
 FGeoJsonFile               // M8: writes Saved/Exports/<actor>.geojson
+APatrolVehicle             // M9: patrol actor, chase camera
+EWeatherCondition          // M9: editor mirror of EWeather in FVisibilityModelSettings
 ```
 
 Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeightField` so every algorithm is verified without streaming terrain.
@@ -187,6 +203,7 @@ Tests inject `FHeightFieldLineOfSightQuery` over an analytic `FGaussianHillHeigh
 | **M6** ✓ | UI / what-if tools | Interactive placement, parameter sliders, scenario comparison |
 | **M7** ✓ | Profiling, tests, polish | Unreal Insights captures, performance table, full Automation suite, README screenshots |
 | **M8** ✓ | Curvature + GIS export | k = 0.13 curvature/refraction decorator without double counting on Cesium terrain; GeoJSON export of observers, routes and cells |
+| **M9** ✓ | Patrol + weather | A vehicle drives the least-visible route with a frame-rate-independent detection meter; clear / haze / night / fog shrink detection ranges through a decorator |
 
 ## 5. Non-goals
 - No real classified data, no weapon effects, no multiplayer.

@@ -23,6 +23,7 @@ class SWhatIfPanel;
  *   P               drive the patrol along B's least-visible route (again: restart)
  *   F               follow the patrol with the camera, or fly again
  *   [ / ]           play the patrol slower / faster
+ *   V               change B's weather: clear, haze, night, fog
  *
  * Flying is in AGeoSightPawn (WASD, E / Q, Shift).
  * A Slate panel shows coverage and route exposure of A and B and has
@@ -48,6 +49,7 @@ public:
 	void ToggleFollowPatrol();
 	void SlowerPatrol();
 	void FasterPatrol();
+	void CycleWeather();
 	bool IsFollowingPatrol() const { return bFollowingPatrol; }
 
 	/** Console commands for scripted demos: click at a share of the viewport, (0, 0) top left to (1, 1) bottom right. */
@@ -63,6 +65,9 @@ public:
 	void GeoSightFollowPatrol();
 	UFUNCTION(Exec)
 	void GeoSightPatrolSpeed(float Speed);
+	/** 0 clear, 1 haze, 2 night, 3 fog. */
+	UFUNCTION(Exec)
+	void GeoSightWeather(int32 Weather);
 
 	/** Look mode: the mouse turns the camera. Otherwise it is a cursor that places posts. */
 	bool IsLookMode() const { return bLookMode; }

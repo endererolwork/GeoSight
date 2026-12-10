@@ -11,7 +11,8 @@ namespace GeoSight::Visibility
 		, LineOfSight(World, ECC_Visibility, IgnoredActors)
 		, BentLineOfSight(LineOfSight, InSettings.ToEarthCurvatureModel())
 		, DetectionModel(InSettings.DetectionHalfRangeMeters, InSettings.DetectionFalloffMeters)
-		, Estimator(BentLineOfSight, HeightField, Sampler, DetectionModel)
+		, WeatherModel(DetectionModel, InSettings.ToWeather())
+		, Estimator(BentLineOfSight, HeightField, Sampler, WeatherModel)
 		, Settings(InSettings.ToMonteCarloSettings())
 	{
 	}

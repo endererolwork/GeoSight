@@ -134,6 +134,7 @@ public:
 
 	void SetDetectionHalfRange(bool bScenarioB, double Meters);
 	void SetExposureWeight(bool bScenarioB, double Weight);
+	void SetWeather(bool bScenarioB, EWeatherCondition Weather);
 	void SetView(EScenarioView NewView);
 
 	const FWhatIfScenario& GetScenario(bool bScenarioB) const { return bScenarioB ? ScenarioB : ScenarioA; }

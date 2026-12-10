@@ -95,6 +95,7 @@ void AGeoSightPlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::F, IE_Pressed, this, &AGeoSightPlayerController::ToggleFollowPatrol);
 	InputComponent->BindKey(EKeys::LeftBracket, IE_Pressed, this, &AGeoSightPlayerController::SlowerPatrol);
 	InputComponent->BindKey(EKeys::RightBracket, IE_Pressed, this, &AGeoSightPlayerController::FasterPatrol);
+	InputComponent->BindKey(EKeys::V, IE_Pressed, this, &AGeoSightPlayerController::CycleWeather);
 }
 
 void AGeoSightPlayerController::CompareScenarios()
@@ -223,6 +224,25 @@ void AGeoSightPlayerController::GeoSightPatrolSpeed(float Speed)
 	if (Patrol)
 	{
 		Patrol->SetPlaybackSpeed(Speed);
+	}
+}
+
+void AGeoSightPlayerController::CycleWeather()
+{
+	if (Comparer)
+	{
+		const int32 Next = (static_cast<int32>(Comparer->GetScenario(true).Model.Weather) + 1) % GeoSight::Detection::FWeatherConditions::Count;
+		GeoSightWeather(Next);
+	}
+}
+
+void AGeoSightPlayerController::GeoSightWeather(int32 Weather)
+{
+	if (Comparer)
+	{
+		const int32 Clamped = FMath::Clamp(Weather, 0, GeoSight::Detection::FWeatherConditions::Count - 1);
+		Comparer->SetWeather(/*bScenarioB*/ true, static_cast<EWeatherCondition>(Clamped));
+		Comparer->CompareScenarios();
 	}
 }
 

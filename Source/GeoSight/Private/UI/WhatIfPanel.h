@@ -59,6 +59,7 @@ private:
 	FText PatrolStateText() const;
 	FText PatrolNumbersText() const;
 	FText BannerText() const;
+	FText WeatherText() const;
 
 	bool IsShowingDifference() const;
 

@@ -268,6 +268,12 @@ void AScenarioComparer::SetDetectionHalfRange(bool bScenarioB, double Meters)
 	(bScenarioB ? RuntimeB : RuntimeA) = FScenarioRuntime();  // the sensor changed: every row of this scenario is stale
 }
 
+void AScenarioComparer::SetWeather(bool bScenarioB, EWeatherCondition Weather)
+{
+	(bScenarioB ? ScenarioB : ScenarioA).Model.Weather = Weather;
+	(bScenarioB ? RuntimeB : RuntimeA) = FScenarioRuntime();  // every range changed: every row of this scenario is stale
+}
+
 void AScenarioComparer::SetExposureWeight(bool bScenarioB, double Weight)
 {
 	(bScenarioB ? ScenarioB : ScenarioA).ExposureWeight = FMath::Max(0.0, Weight);  // route only: rows stay valid
